@@ -19,7 +19,6 @@
    ========================================================================== */
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') || '').replace(/\/+$/, '');
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -213,15 +212,19 @@ async function callerIsAdmin(req: Request): Promise<boolean> {
   const auth = req.headers.get('authorization') || '';
   const m = auth.match(/^Bearer\s+(.+)$/i);
   if (!m) return false;
-  const parts = m[1].split('.');
-  if (parts.length !== 3) return false;
-  let sub = '';
-  try {
-    const claims = JSON.parse(dec.decode(b64urlToBytes(parts[1])));
-    sub = claims && claims.sub ? String(claims.sub) : '';
-  } catch { return false; }
-  if (!sub) return false;
-  const url = `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(sub)}&role=eq.admin&select=id`;
+  const token = m[1].trim();
+  if (!token) return false;
+
+  // 토큰 검증은 Supabase Auth 에 맡깁니다 (서명이 위조된 토큰은 401).
+  const userRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: SERVICE_ROLE, Authorization: `Bearer ${token}` }
+  });
+  if (!userRes.ok) return false;
+  const user = await userRes.json().catch(() => null);
+  const uid = user && user.id ? String(user.id) : '';
+  if (!uid) return false;
+
+  const url = `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(uid)}&role=eq.admin&select=id`;
   const res = await fetch(url, { headers: serviceHeaders() });
   if (!res.ok) return false;
   const rows = await res.json().catch(() => []);
