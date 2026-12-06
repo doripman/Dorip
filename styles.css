@@ -232,12 +232,12 @@ img { max-width: 100%; display: block; }
 .brand { display: inline-flex; align-items: center; gap: 9px; flex: 0 0 auto; }
 .brand-mark {
   display: inline-grid; place-items: center;
-  width: 34px; height: 34px; border-radius: 10px;
+  width: 36px; height: 34px; border-radius: 10px;
   background: var(--accent-grad);
   color: var(--accent-ink); font-weight: 800; font-size: 13px; letter-spacing: -0.02em;
   /* 브랜드 글씨는 대암 이태준체(Regular) — 합성 볼드를 피하고 크기만 키웁니다 */
   font-family: var(--font-brand);
-  font-weight: 400; font-size: 15px; line-height: 1;
+  font-weight: 400; font-size: 16px; line-height: 1;
   letter-spacing: 0; padding-top: 2px;
 }
 .brand-text { font-weight: 700; font-size: 15px; letter-spacing: -0.02em; white-space: nowrap; }
