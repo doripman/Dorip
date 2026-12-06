@@ -876,7 +876,7 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .footer-brand .brand-script {
   font-family: var(--font-brand); font-weight: 400;
   font-size: 1.55em; letter-spacing: 0.01em; line-height: 1;
-  margin-right: 2px;
+  margin-right: 4px;
 }
 .footer-sub { font-size: 11px; letter-spacing: .04em; color: var(--faint); }
 .footer-copy { color: var(--faint); }
