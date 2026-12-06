@@ -411,6 +411,11 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
   border: 1px solid var(--accent-line); padding: 2px 8px; border-radius: 999px;
 }
 .price-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.price-desc {
+  color: var(--text-dim); font-size: 14px; line-height: 1.62;
+  margin-bottom: 14px; max-width: 62ch;
+}
+.price-desc strong { color: var(--text); }
 .price-table th, .price-table td {
   text-align: left; padding: 11px 8px; border-bottom: 1px solid var(--line);
   vertical-align: middle;

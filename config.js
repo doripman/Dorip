@@ -35,7 +35,8 @@ window.DOLIB_CONFIG = {
     phone: '',                                     // 예: '010-2034-1994' (비워 두면 표시 안 함)
     address: '서울 영등포구 양평로24길 9, 107동 1층 21호',
     addressShort: '영등포구 양평로24길 9 · 107동 1층 21호',
-    mapQuery: '도립 물구나무 훈련소'                // 네이버 지도 검색어
+    mapQuery: '도립',                                // 네이버 지도 검색어
+    mapUrl: 'https://naver.me/5B0lS9Hg'               // 지도 버튼에 연결할 주소(도립 네이버 지도)
   },
 
   /* ------------------------------------------------------------------
@@ -45,7 +46,7 @@ window.DOLIB_CONFIG = {
   links: {
     instagram: '',        // 예: 'https://www.instagram.com/dolib_handbalance'
     kakao: '',            // 카카오톡 채널 예: 'https://pf.kakao.com/_xxxxxxx'
-    naverPlace: '',       // 네이버 플레이스 예: 'https://naver.me/xxxxxxx'
+    naverPlace: 'https://naver.me/5B0lS9Hg',  // 네이버 플레이스 공유 링크
     booking: ''           // 별도 예약 페이지(네이버 예약 등)가 있으면 여기에
   },
 

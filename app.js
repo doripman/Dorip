@@ -349,9 +349,9 @@
       const faddr = $('#footerAddress');
       if (faddr) faddr.textContent = studio.address;
     }
-    const mapQ = studio.mapQuery || studio.name || '도립 물구나무 훈련소';
+    const mapQ = studio.mapQuery || studio.name || '도립';
     const mapLink = $('#mapLink');
-    if (mapLink) mapLink.href = 'https://map.naver.com/p/search/' + encodeURIComponent(mapQ);
+    if (mapLink) mapLink.href = studio.mapUrl || ('https://map.naver.com/p/search/' + encodeURIComponent(mapQ));
 
     if (ui.guideIntro) {
       const lede = $('#guideIntro');
@@ -377,22 +377,6 @@
         el.setAttribute('data-missing', '1');
       }
     });
-
-    const copyBtn = $('#copyAddressBtn');
-    if (copyBtn) {
-      copyBtn.addEventListener('click', () => {
-        const text = studio.address || '';
-        if (!text) return;
-        const done = () => toast('주소를 복사했습니다.');
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(done, () => {
-            toast('복사에 실패했습니다. 주소를 길게 눌러 복사해 주세요.');
-          });
-        } else {
-          toast('주소: ' + text);
-        }
-      });
-    }
   }
 
   function initContactGuard() {
@@ -1560,7 +1544,7 @@
         '</select></label>' +
         '<label class="field"><span>총 회차</span><input type="number" name="total_sessions" min="1" step="1" inputmode="numeric" value="' + escapeHtml(p.total_sessions) + '" /></label>' +
         '<label class="field"><span>사용 회차</span><input type="number" name="used_sessions" min="0" step="1" inputmode="numeric" value="' + escapeHtml(p.used_sessions) + '" /></label>' +
-        '<label class="field"><span>시작일</span><input type="date" name="started_on" value="' + escapeHtml(started) + '" /></label>' +
+        '<label class="field"><span>시작일 (1회차 시작일)</span><input type="date" name="started_on" value="' + escapeHtml(started) + '" /></label>' +
         '<label class="field"><span>만료일</span><input type="date" name="expires_on" value="' + escapeHtml(p.expires_on) + '" /></label>' +
         '<label class="field"><span>메모</span><input type="text" name="note" maxlength="60" placeholder="예: 5회권" value="' + escapeHtml(p.note || '') + '" /></label>' +
       '</div>' +
@@ -1584,6 +1568,7 @@
         ? passesOf(memberId).map((p) => passEditorHtml(p, memberId)).join('')
         : '<p class="sheet-note sheet-note-quiet">등록된 수강권이 없습니다. 아래에서 추가해 주세요.</p>') +
       '<p class="sheet-section-title">수강권 추가</p>' +
+      '<p class="sheet-note sheet-note-quiet">시작일은 결제일이 아니라 첫 수업(1회차)을 시작한 날로 넣어 주세요. 만료일은 시작일 기준으로 자동 계산됩니다.</p>' +
       passEditorHtml(null, memberId);
     openDialog($('#passSheet'));
   }
@@ -1605,7 +1590,7 @@
     if (!values.total_sessions || values.total_sessions < 1) { setMsg(msg, '총 회차를 1 이상으로 넣어 주세요.'); return; }
     if (isNaN(values.used_sessions) || values.used_sessions < 0) values.used_sessions = 0;
     if (!values.expires_on) { setMsg(msg, '만료일을 넣어 주세요.'); return; }
-    if (!values.started_on) { setMsg(msg, '시작일을 넣어 주세요.'); return; }
+    if (!values.started_on) { setMsg(msg, '시작일(1회차 시작일)을 넣어 주세요.'); return; }
 
     const btn = form.querySelector('button[type="submit"]');
     btn.disabled = true;
