@@ -55,6 +55,20 @@
   --placeholder: #6d7176;
   --glow-1: rgba(242, 163, 60, 0.11);
   --glow-2: rgba(226, 100, 58, 0.07);
+
+  /* 브랜드 글씨(도립) — 대암 이태준체 */
+  --font-brand: 'DAEAM_LEE_TAE_JOON', 'Apple SD Gothic Neo', 'Nanum Myeongjo', serif;
+}
+
+/* ------------------------------------------------------------------ brand font */
+/* 대암 이태준체 (Regular 400 손글씨) — 눈누 배포본, jsDelivr CDN */
+@font-face {
+  font-family: 'DAEAM_LEE_TAE_JOON';
+  src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/DAEAM_LEE_TAE_JOON.woff2') format('woff2'),
+       url('https://cdn.jsdelivr.net/gh/fontbee/font@main/Leetaejoon/DAEAM_LEE_TAE_JOON.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
 }
 
 @media (prefers-color-scheme: light) {
@@ -221,6 +235,10 @@ img { max-width: 100%; display: block; }
   width: 34px; height: 34px; border-radius: 10px;
   background: var(--accent-grad);
   color: var(--accent-ink); font-weight: 800; font-size: 13px; letter-spacing: -0.02em;
+  /* 브랜드 글씨는 대암 이태준체(Regular) — 합성 볼드를 피하고 크기만 키웁니다 */
+  font-family: var(--font-brand);
+  font-weight: 400; font-size: 15px; line-height: 1;
+  letter-spacing: 0; padding-top: 2px;
 }
 .brand-text { font-weight: 700; font-size: 15px; letter-spacing: -0.02em; white-space: nowrap; }
 
@@ -295,6 +313,10 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
 }
 .hero-lead { color: var(--text-dim); font-size: 15.5px; max-width: 46ch; }
 .hero-lead strong { color: var(--text); font-weight: 700; }
+.hero-lead strong.brand-name {
+  font-family: var(--font-brand); font-weight: 400; font-size: 1.18em;
+  letter-spacing: 0;
+}
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
 .hero-facts {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -851,6 +873,11 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 }
 .footer-inner { display: grid; gap: 6px; }
 .footer-brand { color: var(--text-dim); font-weight: 700; font-size: 13.5px; }
+.footer-brand .brand-script {
+  font-family: var(--font-brand); font-weight: 400;
+  font-size: 1.55em; letter-spacing: 0.01em; line-height: 1;
+  margin-right: 2px;
+}
 .footer-sub { font-size: 11px; letter-spacing: .04em; color: var(--faint); }
 .footer-copy { color: var(--faint); }
 
