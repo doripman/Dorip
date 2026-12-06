@@ -17,6 +17,15 @@ window.DOLIB_CONFIG = {
   SUPABASE_ANON_KEY: 'sb_publishable_HxIyc9fNO8Jrxvif3s7vJA_vpXoTF_S',
 
   /* ------------------------------------------------------------------
+     1-1) 예약 알림(웹 푸시) 공개키  ←  Supabase Edge Function 의 VAPID 공개키
+     비밀키는 절대 여기에 넣지 않습니다. (Supabase 시크릿에만 보관)
+     비워 두면 관리자 화면의 '알림 켜기'가 동작하지 않습니다.
+     ------------------------------------------------------------------ */
+  push: {
+    vapidPublicKey: 'BFEPzKfYWGjIqiiCttDDjAMx9M113ibDT7y64h3dl--gA35ibuzBPtNTkjmi2JhCLhhiEfT8BBfv7IOKkE5hIIM'
+  },
+
+  /* ------------------------------------------------------------------
      2) 훈련소 기본 정보 (소개 페이지에 그대로 표시됩니다)
      ------------------------------------------------------------------ */
   studio: {

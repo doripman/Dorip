@@ -13,7 +13,8 @@ Supabase로 로그인 · 회원 승인 · **수강권 · 수업 예약** · 가�
 | `styles.css` | 디자인 (모바일 우선, 라이트·다크 지원, 앰버 포인트) |
 | `app.js` | 로그인 · 예약 · 수강권 · 관리자 기능 |
 | `config.js` | **사람이 고치는 유일한 파일.** Supabase 키, 주소, 문의 링크 |
-| `supabase-setup.sql` | Supabase에서 한 번 실행하는 DB 설정 (표·보안 규칙·예약 규칙) |
+| `supabase-setup.sql` | Supabase에서 한 번 실행하는 DB 설정 (표·보안 규칙·예약 규칙·예약 알림) |
+| `supabase/functions/send-reservation-push/` | 예약·취소를 웹 푸시로 보내는 Supabase Edge Function 소스 |
 | `manifest.webmanifest` · `sw.js` · `icons/` | 홈 화면에 앱처럼 설치하기(PWA) |
 | `README.md` | 이 문서 |
 
@@ -126,10 +127,35 @@ on conflict (version_id, weekday, start_hour) do update set slot_kind = excluded
 | 승인 대기 안내 문구 | `config.js` 의 `ui` |
 | 시간표·정원 | `supabase-setup.sql` (위 5번) |
 
-## 9. 참고
+## 9. 관리자 예약 알림 (웹 푸시)
+
+회원이 **새로 예약**하거나 **예약을 취소**하면 도립맨님 아이폰으로 알림이 옵니다. (알림을 누르면 관리자 화면이 열립니다)
+
+**아이폰에서 켜는 순서**
+
+1. 사파리에서 https://doripman.github.io/Dorip/ 를 연 뒤 공유 → **홈 화면에 추가**
+2. 홈 화면의 **도립** 앱으로 열어서 관리자 계정으로 **로그인**
+3. 하단 **관리자** 탭 → 맨 위 **알림 카드**에서 `알림 켜기` → `허용`
+4. `테스트 알림` 을 눌러 도착하는지 확인
+
+> 홈 화면에 추가하지 않은 상태에서 누르면 “홈 화면에 추가 후 열어야…” 안내가 나옵니다. (iOS 16.4 이상)
+
+**구성**
+
+| 조각 | 위치 |
+| --- | --- |
+| 구독 저장 | `push_subscriptions` 표 (관리자 본인만 읽고 쓰기) |
+| 이벤트 감지 | `reservations` 트리거 `reservations_push_notify` (INSERT / 취소 UPDATE / DELETE) |
+| 발송 | Edge Function `send-reservation-push` (RFC 8291 aes128gcm + VAPID) |
+| 공개키 | `config.js` 의 `push.vapidPublicKey` |
+| 비밀키·웹훅 비밀값 | Supabase → Edge Functions → Secrets (`VAPID_PRIVATE_KEY`, `PUSH_WEBHOOK_SECRET` 등) |
+
+> 웹훅 비밀값은 `private_config` 표에 DB가 무작위로 만들어 두고, 같은 값을 Edge Function 시크릿에 넣어 둡니다. 저장소에는 남지 않습니다.
+
+## 10. 참고
 
 - 회원 비밀번호는 Supabase가 암호화해 보관하며, 사이트에는 저장되지 않습니다.
-- 예약 확정·수업 전 알림은 카카오톡 알림톡이 아니라 사이트 안에서 확인하는 방식입니다.
-  (카카오 알림톡을 붙이려면 별도 발송 서비스가 필요합니다.)
+- 예약 확정·수업 전 알림은 사이트 안에서 확인하는 방식이고, **관리자에게 오는 예약·취소 알림만** 웹 푸시로 발송합니다.
+  (회원에게 보내는 카카오 알림톡은 별도 발송 서비스가 필요합니다.)
 - 영상의 화면 녹화·링크 복사를 완전히 막는 것은 유료 DRM 영역입니다.
   이 사이트는 **승인된 회원만 목록을 볼 수 있게** 하는 수준까지 보호합니다.

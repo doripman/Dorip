@@ -1184,6 +1184,7 @@
     gate.hidden = true;
     body.hidden = false;
     switchAdminTab(state.adminTab);
+    refreshPush();
   }
 
   function switchAdminTab(tab) {
@@ -2097,6 +2098,268 @@
     loadAdminDay();
   }
 
+  /* ---------------------------------------------------------------- 예약 알림 (웹 푸시) */
+  const PUSH_LABEL = {
+    checking: '확인 중',
+    on: '켜짐',
+    off: '꺼짐',
+    'need-install': '설치 필요',
+    blocked: '차단됨',
+    unsupported: '지원 안 됨',
+    error: '오류'
+  };
+  const PUSH_BADGE = {
+    checking: '',
+    on: 'is-ok',
+    off: '',
+    'need-install': 'is-warn',
+    blocked: 'is-warn',
+    unsupported: '',
+    error: 'is-danger'
+  };
+
+  const PUSH = { state: 'checking', busy: false, error: '' };
+  let savedPushEndpoint = '';
+
+  function pushSupported() {
+    return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window);
+  }
+  function isIosDevice() {
+    const ua = navigator.userAgent || '';
+    if (/iphone|ipad|ipod/i.test(ua)) return true;
+    return navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1;
+  }
+  function isStandaloneApp() {
+    if (navigator.standalone === true) return true;
+    return !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  }
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = atob(base64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function vapidPublicKey() {
+    const p = cfg.push || {};
+    return String(p.vapidPublicKey || '').trim();
+  }
+
+  function paintPush() {
+    const card = $('#pushCard');
+    if (!card) return;
+    const badge = $('#pushBadge');
+    const hint = $('#pushHint');
+    const label = $('#pushStateLabel');
+    const onBtn = $('#pushOnBtn');
+    const offBtn = $('#pushOffBtn');
+    const testBtn = $('#pushTestBtn');
+
+    const s = PUSH.state;
+    card.classList.remove('is-on', 'is-off', 'is-blocked');
+    card.classList.add(s === 'on' ? 'is-on' : (s === 'blocked' || s === 'need-install') ? 'is-blocked' : 'is-off');
+
+    const hints = {
+      checking: '알림 상태를 확인하는 중입니다.',
+      on: '이 기기로 새 예약·취소 알림이 옵니다. 알림을 누르면 이 화면이 열립니다.',
+      off: '알림을 켜면 회원이 예약하거나 취소할 때 바로 알려 드립니다.',
+      'need-install': "'홈 화면에 추가' 후 열어야 알림을 켤 수 있습니다. 사파리 아래 공유 버튼 → '홈 화면에 추가'를 누른 뒤, 홈 화면의 도립 앱으로 열어 주세요.",
+      blocked: '알림이 차단되어 있습니다. 아이폰 설정 > 알림 > 도립 에서 [알림 허용]을 켜 주세요.',
+      unsupported: '이 브라우저는 알림을 지원하지 않습니다. 아이폰은 홈 화면에 추가한 앱에서 열어 주세요.',
+      error: PUSH.error || '알림 상태를 확인하지 못했습니다.'
+    };
+
+    if (label) label.textContent = '예약 알림';
+    if (badge) {
+      badge.textContent = PUSH_LABEL[s] || '';
+      badge.className = 'badge ' + (PUSH_BADGE[s] || '');
+    }
+    if (hint) hint.textContent = hints[s] || hints.off;
+
+    const canTurnOn = s === 'off' || s === 'error';
+    if (onBtn) {
+      onBtn.hidden = !(canTurnOn || s === 'blocked' || s === 'need-install');
+      onBtn.disabled = PUSH.busy;
+      onBtn.textContent = s === 'blocked' ? '다시 시도' : '알림 켜기';
+    }
+    if (offBtn) offBtn.hidden = s !== 'on';
+    if (testBtn) testBtn.hidden = s !== 'on';
+  }
+
+  async function currentPushSubscription() {
+    if (!pushSupported()) return null;
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!reg) return null;
+      return await reg.pushManager.getSubscription();
+    } catch (err) {
+      return null;
+    }
+  }
+
+  async function savePushSubscription(sub, force) {
+    if (!sub || !state.sb || !state.user) return;
+    if (!force && savedPushEndpoint === sub.endpoint) return;
+    const json = (typeof sub.toJSON === 'function') ? sub.toJSON() : {};
+    const keys = (json && json.keys) || {};
+    if (!keys.p256dh || !keys.auth) return;
+    const { error } = await state.sb.from('push_subscriptions').upsert({
+      user_id: state.user.id,
+      endpoint: sub.endpoint,
+      p256dh: keys.p256dh,
+      auth: keys.auth,
+      user_agent: (navigator.userAgent || '').slice(0, 300)
+    }, { onConflict: 'endpoint' });
+    if (error) throw error;
+    savedPushEndpoint = sub.endpoint;
+  }
+
+  async function refreshPush() {
+    if (!pushSupported()) { PUSH.state = 'unsupported'; paintPush(); return; }
+    if (isIosDevice() && !isStandaloneApp()) { PUSH.state = 'need-install'; paintPush(); return; }
+    const before = PUSH.state;
+    if (before === 'checking') paintPush();
+    const sub = await currentPushSubscription();
+    if (Notification.permission === 'denied') {
+      PUSH.state = 'blocked';
+    } else if (sub) {
+      PUSH.state = 'on';
+      savePushSubscription(sub, false).catch(() => { /* 저장 실패는 화면만 유지 */ });
+    } else {
+      PUSH.state = 'off';
+    }
+    paintPush();
+  }
+
+  async function enablePush() {
+    if (PUSH.busy) return;
+    if (!pushSupported()) {
+      toast('이 브라우저에서는 알림을 켤 수 없습니다.');
+      return;
+    }
+    if (isIosDevice() && !isStandaloneApp()) {
+      toast("'홈 화면에 추가' 후 열어야 알림을 켤 수 있습니다.");
+      PUSH.state = 'need-install';
+      paintPush();
+      return;
+    }
+    const key = vapidPublicKey();
+    if (!key) { toast('알림 공개키가 설정되지 않았습니다.'); return; }
+
+    PUSH.busy = true;
+    paintPush();
+    try {
+      // 아이폰 사파리는 '누른 순간'에 권한을 물어야 합니다. 먼저 묻습니다.
+      let permission = Notification.permission;
+      if (permission !== 'granted') permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        await refreshPush();
+        toast(permission === 'denied'
+          ? '알림이 차단되어 있습니다. 아이폰 설정 > 알림 > 도립 에서 허용해 주세요.'
+          : '알림 권한을 허용해야 켤 수 있습니다.');
+        return;
+      }
+
+      if (!('serviceWorker' in navigator)) throw new Error('서비스 워커를 쓸 수 없습니다.');
+      let reg = await navigator.serviceWorker.getRegistration();
+      if (!reg) {
+        await navigator.serviceWorker.register('sw.js');
+      }
+      reg = await navigator.serviceWorker.ready;
+
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(key)
+        });
+      }
+      await savePushSubscription(sub, true);
+      PUSH.state = 'on';
+      paintPush();
+      toast('예약 알림을 켰습니다. 테스트 알림으로 확인해 보세요.');
+    } catch (err) {
+      PUSH.error = '알림을 켜지 못했습니다. ' + ((err && err.message) || '잠시 후 다시 시도해 주세요.');
+      PUSH.state = 'error';
+      paintPush();
+      toast(PUSH.error);
+    } finally {
+      PUSH.busy = false;
+      paintPush();
+    }
+  }
+
+  async function disablePush() {
+    if (PUSH.busy) return;
+    PUSH.busy = true;
+    paintPush();
+    try {
+      const sub = await currentPushSubscription();
+      if (sub) {
+        const endpoint = sub.endpoint;
+        try { await sub.unsubscribe(); } catch (err) { /* 이미 해제됨 */ }
+        if (state.sb && state.user) {
+          await state.sb.from('push_subscriptions').delete().eq('endpoint', endpoint);
+        }
+        savedPushEndpoint = '';
+      }
+      PUSH.state = 'off';
+      toast('예약 알림을 껐습니다.');
+    } catch (err) {
+      toast('알림을 끄지 못했습니다. ' + ((err && err.message) || ''));
+    } finally {
+      PUSH.busy = false;
+      await refreshPush();
+    }
+  }
+
+  async function sendTestPush() {
+    if (!state.sb) return;
+    const btn = $('#pushTestBtn');
+    if (btn) { btn.disabled = true; btn.textContent = '보내는 중…'; }
+    try {
+      const { data, error } = await state.sb.functions.invoke('send-reservation-push', { body: { test: true } });
+      if (error) throw error;
+      if (data && data.ok && data.sent > 0) {
+        toast('테스트 알림을 보냈습니다. 잠시 후 도착합니다.');
+      } else if (data && data.ok) {
+        toast('보낼 구독이 없습니다. 알림을 먼저 켜 주세요.');
+      } else {
+        toast('테스트 알림을 보내지 못했습니다. ' + ((data && data.error) || ''));
+      }
+    } catch (err) {
+      toast('테스트 알림 실패: ' + ((err && err.message) || '잠시 후 다시 시도해 주세요.'));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '테스트 알림'; }
+    }
+  }
+
+  async function resubscribePush() {
+    if (!pushSupported() || Notification.permission !== 'granted') return;
+    const sub = await currentPushSubscription();
+    if (!sub) return;
+    try {
+      await savePushSubscription(sub, true);
+      PUSH.state = 'on';
+    } catch (err) { /* 조용히 무시 */ }
+    paintPush();
+  }
+
+  function initPush() {
+    const onBtn = $('#pushOnBtn');
+    if (onBtn) onBtn.addEventListener('click', enablePush);
+    const offBtn = $('#pushOffBtn');
+    if (offBtn) offBtn.addEventListener('click', disablePush);
+    const testBtn = $('#pushTestBtn');
+    if (testBtn) testBtn.addEventListener('click', sendTestPush);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (ev) => {
+        if (ev.data && ev.data.type === 'dorip:push-resubscribe') resubscribePush();
+      });
+    }
+  }
+
   /* ---------------------------------------------------------------- 시작 */
   function renderAll() {
     renderAccount();
@@ -2120,6 +2383,7 @@
     initSheets();
     initAuthForms();
     initEvents();
+    initPush();
     initSupabase();
     initRouter();
     renderAll();

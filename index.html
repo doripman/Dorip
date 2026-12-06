@@ -448,6 +448,23 @@
       </div>
 
       <div id="adminBody" hidden>
+        <!-- 예약 알림(웹 푸시) -->
+        <div class="push-card" id="pushCard">
+          <div class="push-head">
+            <span class="push-icon" aria-hidden="true">🔔</span>
+            <div class="push-copy">
+              <strong id="pushStateLabel">예약 알림</strong>
+              <p id="pushHint">회원이 예약하거나 취소하면 이 기기로 알림이 옵니다.</p>
+            </div>
+            <span class="badge" id="pushBadge">확인 중</span>
+          </div>
+          <div class="push-actions" id="pushActions">
+            <button class="btn btn-primary btn-sm" type="button" id="pushOnBtn">알림 켜기</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="pushTestBtn" hidden>테스트 알림</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="pushOffBtn" hidden>알림 끄기</button>
+          </div>
+        </div>
+
         <div class="segmented segmented-3" role="tablist" aria-label="관리 항목">
           <button class="segment is-active" type="button" role="tab" aria-selected="true" data-admin-tab="schedule">예약 현황</button>
           <button class="segment" type="button" role="tab" aria-selected="false" data-admin-tab="members">회원·수강권</button>

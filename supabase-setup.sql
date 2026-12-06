@@ -11,6 +11,7 @@
 --   4. 회원용 함수  : 내 수강권·기록, 예약 가능 시간표, 예약, 취소
 --      관리자용 함수: 하루 전체 현황, 출석/노쇼/취소 처리, 수강권 저장
 --   5. 보안 규칙(RLS) — 회원은 자기 것만, 남의 예약·인원수는 절대 조회 불가
+--   6. 관리자 예약 알림(웹 푸시) — push_subscriptions, 예약·취소 트리거 (14번)
 -- =============================================================================
 
 create extension if not exists pgcrypto;
@@ -1299,3 +1300,170 @@ grant execute on function public.admin_save_pass(uuid, uuid, text, integer, inte
 --   (select id from public.profiles where email = 'member@example.com'),
 --   '60', 5, 0, current_date, current_date + 30, true, '5회권'
 -- );
+
+-- =============================================================================
+-- 14) 관리자 예약 알림 (웹 푸시)
+--    회원이 예약을 새로 넣거나 취소하면, 관리자(도립맨님) 기기로 알림이 갑니다.
+--
+--    흐름
+--      reservations 에 INSERT / status='canceled' UPDATE / DELETE
+--        → 트리거 public.notify_reservation_push()
+--        → pg_net 으로 Edge Function(send-reservation-push) 호출
+--        → push_subscriptions 에 저장된 관리자 기기로 Web Push 전송
+--
+--    필요한 설정
+--      1. Edge Function 배포 (저장소 supabase/functions/send-reservation-push)
+--      2. Edge Function 시크릿 4개
+--           VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT
+--           PUSH_WEBHOOK_SECRET  ← 아래 private_config 의 값과 같아야 합니다.
+--      3. 아래 SQL 실행
+--    여러 번 실행해도 안전합니다. (비밀키는 처음 한 번만 만들어집니다)
+-- =============================================================================
+create extension if not exists pg_net;
+
+-- 14-1) 관리자 기기의 푸시 구독 -------------------------------------------------
+create table if not exists public.push_subscriptions (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references auth.users (id) on delete cascade,
+  endpoint    text not null unique,
+  p256dh      text not null,
+  auth        text not null,
+  user_agent  text,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+comment on table  public.push_subscriptions is '관리자 기기의 웹 푸시 구독 (아이폰 홈 화면 앱 포함)';
+comment on column public.push_subscriptions.endpoint is '브라우저가 발급한 푸시 서비스 주소 (구독 1개 = 1행)';
+
+create index if not exists push_subscriptions_user_idx
+  on public.push_subscriptions (user_id);
+
+alter table public.push_subscriptions enable row level security;
+
+-- 관리자 본인 구독만 읽고 쓰고 지울 수 있습니다.
+drop policy if exists "push_subscriptions_own" on public.push_subscriptions;
+create policy "push_subscriptions_own"
+  on public.push_subscriptions for all
+  to authenticated
+  using (user_id = auth.uid() and public.is_admin())
+  with check (user_id = auth.uid() and public.is_admin());
+
+grant select, insert, update, delete on public.push_subscriptions to authenticated;
+
+drop trigger if exists touch_push_subscriptions_updated_at on public.push_subscriptions;
+create trigger touch_push_subscriptions_updated_at
+  before update on public.push_subscriptions
+  for each row execute function public.touch_updated_at();
+
+-- 14-2) 서버 내부 설정 (API 로는 읽을 수 없습니다) -------------------------------
+create table if not exists public.private_config (
+  key        text primary key,
+  value      text not null,
+  updated_at timestamptz not null default now()
+);
+
+comment on table public.private_config is '서버 내부 설정. RLS 정책이 없어 앱(anon/authenticated)에서는 읽을 수 없습니다.';
+
+alter table public.private_config enable row level security;
+revoke all on public.private_config from anon, authenticated;
+
+-- 웹훅 비밀값은 DB 안에서 무작위로 만들어집니다 (저장소에 남지 않습니다).
+insert into public.private_config (key, value)
+values
+  ('push_function_url', 'https://yarieqkukjtxmhxemkjx.supabase.co/functions/v1/send-reservation-push'),
+  ('push_webhook_secret', encode(gen_random_bytes(32), 'hex'))
+on conflict (key) do nothing;
+
+-- 14-3) 예약 이벤트 → Edge Function 호출 ----------------------------------------
+create or replace function public.notify_reservation_push()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, net, extensions
+as $$
+declare
+  v_row     public.reservations%rowtype;
+  v_event   text;
+  v_name    text;
+  v_program text;
+  v_url     text;
+  v_secret  text;
+  v_payload jsonb;
+begin
+  if tg_op = 'INSERT' then
+    if new.status <> 'booked' then
+      return new;
+    end if;
+    v_row   := new;
+    v_event := 'booked';
+  elsif tg_op = 'UPDATE' then
+    -- 취소로 바뀐 순간에만 알립니다 (출석·노쇼 변경은 알리지 않음)
+    if new.status <> 'canceled' or old.status = 'canceled' then
+      return new;
+    end if;
+    v_row   := new;
+    v_event := 'canceled';
+  else
+    -- 이미 취소된 예약을 지운 경우는 알리지 않습니다.
+    if old.status = 'canceled' then
+      return old;
+    end if;
+    v_row   := old;
+    v_event := 'canceled';
+  end if;
+
+  select coalesce(nullif(p.name, ''), split_part(coalesce(p.email, ''), '@', 1), '회원')
+    into v_name
+    from public.profiles p
+   where p.id = v_row.user_id;
+
+  select ps.label_ko
+    into v_program
+    from public.program_settings ps
+   where ps.program_type = v_row.program_type;
+
+  select c.value into v_url    from public.private_config c where c.key = 'push_function_url';
+  select c.value into v_secret from public.private_config c where c.key = 'push_webhook_secret';
+
+  if v_url is null or v_secret is null then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+
+  v_payload := jsonb_build_object(
+    'event',          v_event,
+    'name',           coalesce(v_name, '회원'),
+    'slot_date',      v_row.slot_date,
+    'start_hour',     v_row.start_hour,
+    'duration_hours', v_row.duration_hours,
+    'program',        coalesce(v_program, '수업')
+  );
+
+  -- 알림이 실패해도 예약·취소 자체는 그대로 저장되게 합니다.
+  begin
+    perform net.http_post(
+      url    := v_url,
+      body   := v_payload,
+      headers := jsonb_build_object(
+        'Content-Type', 'application/json',
+        'x-dorip-secret', v_secret
+      ),
+      timeout_milliseconds := 5000
+    );
+  exception when others then
+    raise warning 'send-reservation-push 호출 실패: %', sqlerrm;
+  end;
+
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$;
+
+drop trigger if exists reservations_push_notify on public.reservations;
+create trigger reservations_push_notify
+  after insert or update of status or delete on public.reservations
+  for each row execute function public.notify_reservation_push();
+
+-- 14-4) 확인용 -----------------------------------------------------------------
+-- select * from public.push_subscriptions order by created_at desc;      -- 관리자 기기 구독
+-- select key, (value is not null) as has_value from public.private_config; -- 웹훅 비밀값 존재 여부
+-- select status_code, content from net._http_response order by created desc limit 5; -- 최근 호출 결과
