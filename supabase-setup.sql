@@ -528,22 +528,24 @@ begin
                'duration_hours', ps.duration_hours,
                'total', pa.total_sessions,
                'used', pa.used_sessions,
-               'booked', coalesce(b.cnt, 0),
-               'remaining', greatest(pa.total_sessions - pa.used_sessions - coalesce(b.cnt, 0), 0),
+               'booked', coalesce(b.booked, 0),
+               'noshow', coalesce(b.noshow, 0),
+               'remaining', greatest(pa.total_sessions - pa.used_sessions - coalesce(b.booked, 0), 0),
                'started_on', pa.started_on,
                'expires_on', pa.expires_on,
                'active', pa.active,
                'expired', (pa.expires_on < v_today),
                'usable', (pa.active and pa.expires_on >= v_today
-                          and (pa.total_sessions - pa.used_sessions - coalesce(b.cnt, 0)) > 0),
+                          and (pa.total_sessions - pa.used_sessions - coalesce(b.booked, 0)) > 0),
                'note', pa.note
              ) order by (pa.expires_on >= v_today and pa.active) desc, ps.sort_order, pa.expires_on desc)
         from public.passes pa
         join public.program_settings ps on ps.program_type = pa.program_type
         left join lateral (
-          select count(*)::integer as cnt
+          select count(*) filter (where r.status = 'booked')::integer as booked,
+                 count(*) filter (where r.status = 'noshow')::integer as noshow
             from public.reservations r
-           where r.pass_id = pa.id and r.status = 'booked'
+           where r.pass_id = pa.id
         ) b on true
        where pa.user_id = v_uid
     ), '[]'::jsonb),
@@ -627,7 +629,7 @@ begin
     'start_date', v_start,
     'slots', coalesce((
       select jsonb_agg(jsonb_build_object(
-               'slot_date', d.dt,
+               'slot_date', d.dt::date,
                'weekday', extract(dow from d.dt)::integer,
                'start_hour', s.start_hour,
                'slot_kind', s.slot_kind,

@@ -747,7 +747,8 @@
         '<div class="pass-count"><b>' + remaining + '</b><span>회 남음 · 총 ' + total + '회</span></div>' +
         '<div class="pass-bar"><i style="width:' + pct + '%"></i></div>' +
         '<div class="pass-meta">' +
-          '<span>사용 ' + used + '회' + (Number(p.booked) ? ' · 예약 ' + p.booked + '회' : '') + '</span>' +
+          '<span>사용 ' + used + '회' + (Number(p.booked) ? ' · 예약 ' + p.booked + '회' : '') +
+            (Number(p.noshow) ? ' · 노쇼 ' + p.noshow + '회 차감' : '') + '</span>' +
           '<span>' + escapeHtml(fmtDot(p.expires_on)) + '까지</span>' +
         '</div>' +
         (p.note ? '<div class="pass-meta"><span>' + escapeHtml(p.note) + '</span></div>' : '') +
