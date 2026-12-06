@@ -44,9 +44,9 @@ window.DOLIB_CONFIG = {
      빈 칸('')으로 두면 누를 때 "아직 연결되지 않았습니다" 안내가 뜹니다.
      ------------------------------------------------------------------ */
   links: {
-    instagram: '',        // 예: 'https://www.instagram.com/dolib_handbalance'
-    kakao: '',            // 카카오톡 채널 예: 'https://pf.kakao.com/_xxxxxxx'
-    naverPlace: 'https://naver.me/5B0lS9Hg',  // 네이버 플레이스 공유 링크
+    instagram: 'https://www.instagram.com/dorip_training_center?jplx=MTZiYWJhdnNudzg3Ng%3D%3D&utm_source=qr',  // 인스타그램 DM
+    kakao: 'https://pf.kakao.com/_TTCrX',      // 카카오톡 채널
+    naverPlace: 'https://m.place.naver.com/place/2035252243',  // 네이버 플레이스(도립, place ID 2035252243)
     booking: ''           // 별도 예약 페이지(네이버 예약 등)가 있으면 여기에
   },
 
