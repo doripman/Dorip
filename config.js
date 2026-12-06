@@ -30,7 +30,7 @@ window.DOLIB_CONFIG = {
      ------------------------------------------------------------------ */
   studio: {
     name: '도립 물구나무 훈련소',
-    nameEn: 'Dolib Handbalancing Training Studio',
+    nameEn: 'Dorip: handbalancing training center',
     coach: '도립맨',
     phone: '',                                     // 예: '010-2034-1994' (비워 두면 표시 안 함)
     address: '서울 영등포구 양평로24길 9, 107동 1층 21호',
