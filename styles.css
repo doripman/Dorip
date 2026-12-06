@@ -397,6 +397,64 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .program-card p { color: var(--muted); font-size: 14px; }
 .section .fineprint { margin-top: 14px; }
 
+/* ------------------------------------------------------------------ schedule */
+.schedule-grid { display: grid; gap: 14px; }
+.schedule-card {
+  padding: 18px 16px; border-radius: var(--radius);
+  border: 1px solid var(--line); background: var(--bg-1);
+}
+.schedule-card.is-next {
+  border-color: var(--accent-line);
+  background: linear-gradient(165deg, var(--accent-soft), var(--bg-1) 64%);
+}
+.schedule-card-head { display: grid; gap: 5px; margin-bottom: 14px; }
+.schedule-card-head h3 { font-size: 17px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.schedule-badge {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.01em;
+  color: var(--accent); background: var(--accent-soft);
+  border: 1px solid var(--accent-line); padding: 2px 8px; border-radius: 999px;
+}
+.schedule-note { color: var(--muted); font-size: 12.5px; }
+
+.schedule-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.schedule-table th, .schedule-table td {
+  padding: 9px 6px; border-top: 1px solid var(--line);
+  text-align: left; vertical-align: top;
+}
+.schedule-table thead th {
+  border-top: 0; padding-top: 0; padding-bottom: 5px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em;
+  color: var(--muted); text-transform: uppercase;
+}
+.schedule-table tbody th {
+  width: 26px; padding-left: 0;
+  font-size: 13px; font-weight: 750; color: var(--text); white-space: nowrap;
+}
+.schedule-table th:last-child, .schedule-table td:last-child { padding-right: 0; }
+.sched-slots { display: flex; flex-direction: column; gap: 3px; }
+.sched-slot { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; color: var(--text-dim); line-height: 1.45; }
+.sched-slot::before {
+  content: ""; flex: 0 0 auto; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--faint); align-self: center; margin-right: -1px;
+}
+.sched-slot.sched-hb::before { background: var(--accent); }
+.sched-slot.sched-yoga::before { background: var(--ok); }
+.sched-slot.sched-free::before { background: var(--faint); }
+.sched-slot.sched-yoga { color: var(--ok); }
+.sched-slot b { font-weight: 700; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.sched-slot.sched-yoga b { color: var(--ok); }
+.sched-off { color: var(--faint); font-size: 12px; }
+
+.schedule-legend {
+  display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 18px;
+  font-size: 12.5px; color: var(--muted);
+}
+.schedule-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.schedule-legend i { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.schedule-legend i.is-hb { background: var(--accent); }
+.schedule-legend i.is-yoga { background: var(--ok); }
+.schedule-legend i.is-free { background: var(--faint); }
+
 /* ------------------------------------------------------------------ pricing */
 .price-block {
   margin-top: 16px; padding: 20px; border-radius: var(--radius);
@@ -915,6 +973,10 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
   .card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
   .program-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .location-grid { grid-template-columns: 1.15fr 1fr; }
+  .schedule-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .schedule-card { padding: 22px 20px; }
+  .schedule-table { font-size: 12.5px; }
+  .schedule-table tbody th { width: 30px; }
   .contact-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .contact-buttons .js-contact:first-child { grid-column: 1 / -1; }
   .form-row { grid-template-columns: 1.6fr 1fr; }
