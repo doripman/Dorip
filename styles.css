@@ -735,7 +735,7 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
   cursor: pointer; display: grid; place-items: center;
 }
 .day-nav:hover { color: var(--text); border-color: var(--accent-line); }
-.day-pick { flex: 1 1 auto; min-width: 150px; }
+.day-pick { flex: 0 1 220px; min-width: 148px; }
 .day-pick input {
   width: 100%; padding: 9px 12px; border-radius: 12px; font: inherit; font-size: 14px;
   background: var(--bg-1); border: 1px solid var(--line-strong); color: var(--text);
