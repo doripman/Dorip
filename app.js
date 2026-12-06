@@ -1,37 +1,81 @@
 /* ==========================================================================
    도립 물구나무 훈련소 — app.js
-   정적 페이지 + Supabase(인증 · 회원 승인 · 영상 목록)
+   정적 페이지 + Supabase (로그인 · 회원 승인 · 예약 · 수강권 · 가이드북)
    ========================================================================== */
 (function () {
   'use strict';
 
   /* ---------------------------------------------------------------- 설정 */
-  var cfg = window.DOLIB_CONFIG || {};
-  var studio = cfg.studio || {};
-  var links = cfg.links || {};
-  var ui = cfg.ui || {};
+  const cfg = window.DOLIB_CONFIG || {};
+  const studio = cfg.studio || {};
+  const links = cfg.links || {};
+  const ui = cfg.ui || {};
 
-  var state = {
+  const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+  const STATUS_LABEL = {
+    booked: '예약됨',
+    attended: '출석 완료',
+    noshow: '노쇼 차감',
+    canceled: '취소됨'
+  };
+  const STATUS_BADGE = {
+    booked: 'is-accent',
+    attended: 'is-ok',
+    noshow: 'is-warn',
+    canceled: ''
+  };
+  const KIND_PROGRAMS = {
+    hb: ['60', '120'],
+    yoga: ['yoga'],
+    free: ['free']
+  };
+  const PROGRAM_LABEL = {
+    '60': '60분 훈련',
+    '120': '120분 훈련',
+    yoga: '도립 요가',
+    free: '자율 훈련'
+  };
+
+  const state = {
     sb: null,
     configured: false,
     authChecked: false,
     session: null,
     user: null,
     profile: null,
-    profileState: 'idle',     // idle | loading | ready | missing | error
+    profileState: 'idle',      // idle | loading | ready | missing | error
     profileError: '',
+    route: 'home',
+    myError: '',
+
     videos: [],
     activeChapter: '__all',
-    adminTab: 'members',
-    members: [],
-    membersLoading: false,
     editingVideoId: null,
-    route: 'home'
+
+    overview: null,
+    schedule: null,
+    selDate: null,
+    myLoading: false,
+    myLoadedAt: 0,
+    bookingBusy: false,
+    pendingCancel: null,
+
+    adminTab: 'schedule',
+    adminDate: null,
+    adminDay: null,
+    adminLoading: false,
+    adminMembers: null,
+    adminPasses: null,
+    adminBooked: null,
+    myTried: false,
+    adminError: '',
+    passCtx: null,
+    manualCtx: null
   };
 
   /* ---------------------------------------------------------------- 유틸 */
-  function $(sel, root) { return (root || document).querySelector(sel); }
-  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 
   function escapeHtml(value) {
     return String(value == null ? '' : value)
@@ -39,21 +83,14 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  var toastTimer = null;
+  let toastTimer = null;
   function toast(message) {
-    var el = $('#toast');
+    const el = $('#toast');
     if (!el) return;
     el.textContent = message;
     el.classList.add('is-visible');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.remove('is-visible'); }, 3200);
-  }
-
-  function formatDate(iso) {
-    if (!iso) return '';
-    var d = new Date(iso);
-    if (isNaN(d.getTime())) return '';
-    return d.getFullYear() + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + '.' + ('0' + d.getDate()).slice(-2);
+    toastTimer = setTimeout(() => el.classList.remove('is-visible'), 3400);
   }
 
   function setMsg(el, text, ok) {
@@ -62,9 +99,70 @@
     el.classList.toggle('is-ok', !!ok);
   }
 
+  /* ---- 날짜 ---- */
+  function parseIso(iso) {
+    if (!iso) return null;
+    const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+    if (!y || !m || !d) return null;
+    return new Date(y, m - 1, d);
+  }
+  function toIso(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + d;
+  }
+  function addDaysIso(iso, n) {
+    const d = parseIso(iso);
+    if (!d) return iso;
+    d.setDate(d.getDate() + n);
+    return toIso(d);
+  }
+  function weekdayOf(iso) {
+    const d = parseIso(iso);
+    return d ? d.getDay() : 0;
+  }
+  function fmtDot(iso) {
+    const d = parseIso(iso);
+    if (!d) return '';
+    return d.getMonth() + 1 + '.' + String(d.getDate()).padStart(2, '0');
+  }
+  function fmtLong(iso) {
+    const d = parseIso(iso);
+    if (!d) return '';
+    return d.getMonth() + 1 + '월 ' + d.getDate() + '일 (' + WEEKDAYS[d.getDay()] + ')';
+  }
+  function hh(hour) {
+    return String(hour).padStart(2, '0') + ':00';
+  }
+  function rangeLabel(startHour, duration) {
+    return hh(startHour) + ' – ' + hh(startHour + (duration || 1));
+  }
+  function dday(iso, today) {
+    if (!iso || !today) return '';
+    const a = parseIso(iso), b = parseIso(today);
+    if (!a || !b) return '';
+    const diff = Math.round((a - b) / 86400000);
+    if (diff === 0) return '오늘까지';
+    if (diff > 0) return 'D-' + diff;
+    return '만료';
+  }
+
+  /* ---- Supabase 호출 ---- */
+  async function rpc(fn, args) {
+    const { data, error } = await state.sb.rpc(fn, args || {});
+    if (error) throw error;
+    return data;
+  }
+  async function query(builder) {
+    const { data, error } = await builder;
+    if (error) throw error;
+    return data;
+  }
+
   function authErrorText(err) {
-    var msg = (err && err.message) || '';
-    var code = (err && err.code) || '';
+    const msg = (err && err.message) || '';
+    const code = (err && err.code) || '';
     if (/Invalid login credentials/i.test(msg) || code === 'invalid_credentials') {
       return '이메일 또는 비밀번호가 올바르지 않습니다.';
     }
@@ -83,39 +181,73 @@
     if (/Failed to fetch|NetworkError|network/i.test(msg)) {
       return '네트워크 연결을 확인한 뒤 다시 시도해 주세요.';
     }
+    if (/Could not find the function|schema cache/i.test(msg)) {
+      return '예약 기능이 아직 Supabase에 설치되지 않았습니다. supabase-setup.sql을 Supabase SQL Editor에서 실행해 주세요.';
+    }
     return msg || '알 수 없는 오류가 발생했습니다.';
   }
 
-  /* ---------------------------------------------------------------- 영상 주소 해석 */
+  /* ---------------------------------------------------------------- 테마 */
+  const THEME_KEY = 'dorip-theme';
+
+  function applyTheme(theme) {
+    const root = document.documentElement;
+    if (theme === 'light' || theme === 'dark') {
+      root.setAttribute('data-theme', theme);
+    } else {
+      root.removeAttribute('data-theme');
+    }
+    const dark = theme === 'dark' || (!theme && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#0d0f11' : '#f7f4ef');
+  }
+
+  function initTheme() {
+    let saved = null;
+    try { saved = localStorage.getItem(THEME_KEY); } catch (e) { saved = null; }
+    applyTheme(saved);
+    const btn = $('#themeToggle');
+    if (btn) {
+      btn.addEventListener('click', () => {
+        const current = document.documentElement.getAttribute('data-theme');
+        const isDark = current ? current === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const next = isDark ? 'light' : 'dark';
+        applyTheme(next);
+        try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* 저장 못 해도 무시 */ }
+      });
+    }
+  }
+
+  /* ---------------------------------------------------------------- 영상 주소 */
   function youtubeStart(params) {
-    var raw = params.get('t') || params.get('start') || '';
+    const raw = params.get('t') || params.get('start') || '';
     if (!raw) return '';
     if (/^\d+$/.test(raw)) return raw;
-    var m = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+    const m = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
     if (!m) return '';
-    var sec = (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0);
+    const sec = (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0);
     return sec ? String(sec) : '';
   }
 
   function youtubeInfo(id, start) {
     id = String(id || '');
     if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) return null;
-    var src = 'https://www.youtube-nocookie.com/embed/' + id + '?rel=0&modestbranding=1&playsinline=1';
+    let src = 'https://www.youtube-nocookie.com/embed/' + id + '?rel=0&modestbranding=1&playsinline=1';
     if (start) src += '&start=' + encodeURIComponent(start);
     return { kind: 'youtube', embed: src, thumb: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg' };
   }
 
   function parseVideoUrl(raw) {
-    var value = String(raw || '').trim();
+    const value = String(raw || '').trim();
     if (!value) return null;
     if (/^[\w-]{11}$/.test(value)) return youtubeInfo(value, '');
 
-    var url;
+    let url;
     try { url = new URL(value); } catch (e) { return null; }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
 
-    var host = url.hostname.replace(/^www\./, '').toLowerCase();
-    var parts, id;
+    const host = url.hostname.replace(/^www\./, '').toLowerCase();
+    let parts, id;
 
     if (host === 'youtu.be') {
       id = url.pathname.split('/').filter(Boolean)[0];
@@ -133,7 +265,7 @@
     }
     if (host === 'vimeo.com' || host === 'player.vimeo.com') {
       parts = url.pathname.split('/').filter(Boolean);
-      for (var i = parts.length - 1; i >= 0; i--) {
+      for (let i = parts.length - 1; i >= 0; i--) {
         if (/^\d{6,}$/.test(parts[i])) {
           return { kind: 'vimeo', embed: 'https://player.vimeo.com/video/' + parts[i] + '?dnt=1', thumb: '' };
         }
@@ -157,74 +289,85 @@
   }
 
   /* ---------------------------------------------------------------- 라우팅 */
-  var VALID_ROUTES = { home: 1, guide: 1, admin: 1 };
+  const VALID_ROUTES = { home: 1, login: 1, my: 1, guide: 1, admin: 1 };
 
   function routeFromHash() {
-    var h = (location.hash || '').replace(/^#\/?/, '').split('?')[0];
-    if (h.indexOf('pricing') === 0 || h === 'pricing') return 'home';
+    const h = (location.hash || '').replace(/^#\/?/, '').split('?')[0];
+    if (h.indexOf('pricing') === 0) return 'home';
     return VALID_ROUTES[h] ? h : 'home';
   }
 
-  function navigate(route) {
+  function navigate(route, opts) {
     state.route = route;
-    ['home', 'guide', 'admin'].forEach(function (name) {
-      var view = document.getElementById('view-' + name);
+    ['home', 'login', 'my', 'guide', 'admin'].forEach((name) => {
+      const view = document.getElementById('view-' + name);
       if (view) view.hidden = name !== route;
     });
-    $$('[data-tab]').forEach(function (el) {
+    $$('[data-tab]').forEach((el) => {
       el.classList.toggle('is-active', el.getAttribute('data-tab') === route);
     });
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (!opts || opts.scroll !== false) window.scrollTo({ top: 0, behavior: 'auto' });
+
+    if (route === 'login') renderLogin();
+    if (route === 'my') renderMy();
     if (route === 'guide') renderGuide();
     if (route === 'admin') renderAdmin();
-    if (route === 'home' && location.hash && location.hash.indexOf('pricing') !== -1) {
-      var target = document.getElementById('pricing');
+    if (route === 'home' && location.hash.indexOf('pricing') !== -1) {
+      const target = document.getElementById('pricing');
       if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }
 
   function initRouter() {
-    window.addEventListener('hashchange', function () {
-      var route = routeFromHash();
+    window.addEventListener('hashchange', () => {
+      const route = routeFromHash();
       if (route === state.route) {
         if (location.hash.indexOf('pricing') !== -1) {
-          var target = document.getElementById('pricing');
+          const target = document.getElementById('pricing');
           if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
         return;
       }
       navigate(route);
     });
-    navigate(routeFromHash());
+    navigate(routeFromHash(), { scroll: false });
   }
 
-  /* ---------------------------------------------------------------- 설정 반영 */
+  function go(route) {
+    if (('#' + '/' + route) === location.hash) {
+      navigate(route);
+      return;
+    }
+    location.hash = '#/' + route;
+  }
+
+  /* ---------------------------------------------------------------- 사이트 문구 */
   function initSiteCopy() {
     if (studio.address) {
-      var addr = $('#studioAddress');
+      const addr = $('#studioAddress');
       if (addr) addr.textContent = studio.address;
-      var faddr = $('#footerAddress');
+      const faddr = $('#footerAddress');
       if (faddr) faddr.textContent = studio.address;
     }
-    var mapQ = studio.mapQuery || studio.name || '도립 물구나무 훈련소';
-    var mapLink = $('#mapLink');
+    const mapQ = studio.mapQuery || studio.name || '도립 물구나무 훈련소';
+    const mapLink = $('#mapLink');
     if (mapLink) mapLink.href = 'https://map.naver.com/p/search/' + encodeURIComponent(mapQ);
 
     if (ui.guideIntro) {
-      var lede = $('#view-guide .view-head .lede');
+      const lede = $('#guideIntro');
       if (lede) lede.textContent = ui.guideIntro;
     }
-    if (ui.pendingTitle) $('#pendingTitle').textContent = ui.pendingTitle;
-    if (ui.pendingBody) $('#pendingBody').textContent = ui.pendingBody;
-    if (ui.contactNote) $('#contactNote').textContent = ui.contactNote;
+    if (ui.contactNote) {
+      const note = $('#contactNote');
+      if (note) note.textContent = ui.contactNote;
+    }
 
-    var year = $('#year');
+    const year = $('#year');
     if (year) year.textContent = String(new Date().getFullYear());
 
-    // 예약·문의 링크
-    $$('.js-contact').forEach(function (el) {
-      var key = el.getAttribute('data-contact');
-      var url = key === 'booking' ? (links.booking || links.instagram || links.kakao) : links[key];
+    $$('.js-contact').forEach((el) => {
+      const key = el.getAttribute('data-contact');
+      const url = key === 'booking' ? (links.booking || links.instagram || links.kakao) : links[key];
       if (url) {
         el.href = url;
         el.target = '_blank';
@@ -235,15 +378,16 @@
       }
     });
 
-    // 주소 복사
-    var copyBtn = $('#copyAddressBtn');
+    const copyBtn = $('#copyAddressBtn');
     if (copyBtn) {
-      copyBtn.addEventListener('click', function () {
-        var text = studio.address || '';
+      copyBtn.addEventListener('click', () => {
+        const text = studio.address || '';
         if (!text) return;
-        var done = function () { toast('주소를 복사했습니다.'); };
+        const done = () => toast('주소를 복사했습니다.');
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(done, function () { toast('복사에 실패했습니다. 주소를 길게 눌러 복사해 주세요.'); });
+          navigator.clipboard.writeText(text).then(done, () => {
+            toast('복사에 실패했습니다. 주소를 길게 눌러 복사해 주세요.');
+          });
         } else {
           toast('주소: ' + text);
         }
@@ -252,8 +396,8 @@
   }
 
   function initContactGuard() {
-    document.addEventListener('click', function (ev) {
-      var el = ev.target.closest ? ev.target.closest('.js-contact') : null;
+    document.addEventListener('click', (ev) => {
+      const el = ev.target.closest ? ev.target.closest('.js-contact') : null;
       if (!el) return;
       if (el.getAttribute('data-missing') === '1') {
         ev.preventDefault();
@@ -264,8 +408,8 @@
 
   /* ---------------------------------------------------------------- Supabase 초기화 */
   function readConfig() {
-    var url = String(cfg.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-    var key = String(cfg.SUPABASE_ANON_KEY || '').trim();
+    const url = String(cfg.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+    const key = String(cfg.SUPABASE_ANON_KEY || '').trim();
     return {
       url: url,
       key: key,
@@ -274,18 +418,22 @@
   }
 
   function initSupabase() {
-    var conf = readConfig();
+    const conf = readConfig();
     state.configured = conf.ok;
     if (!conf.ok) {
-      $('#configNotice').hidden = false;
+      const notice = $('#configNotice');
+      if (notice) notice.hidden = false;
       return;
     }
 
     if (!window.supabase || typeof window.supabase.createClient !== 'function') {
       state.configured = false;
-      $('#configNotice').hidden = false;
-      $('#configNotice').querySelector('span').textContent =
-        '인증 라이브러리를 불러오지 못했습니다. 네트워크 연결을 확인한 뒤 새로고침해 주세요.';
+      const notice = $('#configNotice');
+      if (notice) {
+        notice.hidden = false;
+        notice.querySelector('span').textContent =
+          '인증 라이브러리를 불러오지 못했습니다. 네트워크 연결을 확인한 뒤 새로고침해 주세요.';
+      }
       return;
     }
 
@@ -293,15 +441,9 @@
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
     });
 
-    state.sb.auth.onAuthStateChange(function (event, session) {
+    state.sb.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
-        state.session = null;
-        state.user = null;
-        state.profile = null;
-        state.profileState = 'idle';
-        state.videos = [];
-        state.members = [];
-        renderAll();
+        resetSession();
         return;
       }
       state.authChecked = true;
@@ -314,8 +456,8 @@
       }
     });
 
-    state.sb.auth.getSession().then(function (res) {
-      var session = res && res.data && res.data.session;
+    state.sb.auth.getSession().then((res) => {
+      const session = res && res.data && res.data.session;
       state.authChecked = true;
       if (session) {
         if (state.session && state.session.user && state.session.user.id === session.user.id) {
@@ -328,151 +470,621 @@
       } else {
         renderAll();
       }
-    }, function () {
+    }, () => {
       state.authChecked = true;
       renderAll();
     });
   }
 
-  /* ---------------------------------------------------------------- 프로필 */
-  function isAdmin(profile) {
-    return !!profile && profile.role === 'admin';
-  }
-  function canView(profile) {
-    return !!profile && (profile.approved === true || profile.role === 'admin');
+  function resetSession() {
+    state.session = null;
+    state.user = null;
+    state.profile = null;
+    state.profileState = 'idle';
+    state.overview = null;
+    state.schedule = null;
+    state.selDate = null;
+    state.videos = [];
+    state.adminMembers = null;
+    state.adminPasses = null;
+    state.adminBooked = null;
+    state.adminDay = null;
+    state.myTried = false;
+    state.myError = '';
+    renderAll();
   }
 
-  function loadProfile() {
+  /* ---------------------------------------------------------------- 프로필 */
+  const isAdmin = (p) => !!p && p.role === 'admin';
+  const canUse = (p) => !!p && (p.approved === true || p.role === 'admin');
+
+  async function loadProfile() {
     if (!state.sb || !state.user) { renderAll(); return; }
     state.profileState = 'loading';
     state.profileError = '';
     renderAll();
 
-    state.sb.from('profiles')
-      .select('id,name,email,approved,role,created_at')
-      .eq('id', state.user.id)
-      .maybeSingle()
-      .then(function (res) {
-        if (res.error) {
-          state.profileState = 'error';
-          state.profileError = res.error.message || '프로필을 불러오지 못했습니다.';
-          renderAll();
-          return;
-        }
-        if (!res.data) {
-          state.profileState = 'missing';
-          renderAll();
-          return;
-        }
-        state.profile = res.data;
+    try {
+      const rows = await query(
+        state.sb.from('profiles')
+          .select('id,name,email,approved,role,created_at')
+          .eq('id', state.user.id)
+          .maybeSingle()
+      );
+      if (!rows) {
+        state.profileState = 'missing';
+      } else {
+        state.profile = rows;
         state.profileState = 'ready';
-        renderAll();
-      });
+      }
+    } catch (err) {
+      state.profileState = 'error';
+      state.profileError = err.message || '프로필을 불러오지 못했습니다.';
+    }
+    renderAll();
+
+    if (state.profileState === 'ready') {
+      if (canUse(state.profile)) {
+        if (state.route === 'login') go('my');
+        else if (state.route === 'my') loadMyData();
+      }
+      if (isAdmin(state.profile) && state.route === 'admin') loadAdminDay();
+    }
+  }
+
+  function displayName() {
+    const p = state.profile;
+    if (p && p.name) return p.name;
+    if (state.user && state.user.user_metadata && state.user.user_metadata.name) return state.user.user_metadata.name;
+    if (state.user && state.user.email) return state.user.email.split('@')[0];
+    return '회원';
   }
 
   function renderAccount() {
-    var box = $('#accountBox');
+    const box = $('#accountBox');
     if (!box) return;
-    var p = state.profile;
-    var user = state.user;
-    if (!user) { box.innerHTML = ''; return; }
-    var name = (p && p.name) || (user.user_metadata && user.user_metadata.name) || (user.email || '').split('@')[0];
-    var initial = String(name).trim().charAt(0) || '회';
-    box.innerHTML = '<span class="account-chip" title="' + escapeHtml(user.email || '') + '">' +
-      '<span class="avatar">' + escapeHtml(initial) + '</span>' +
-      '<span class="who">' + escapeHtml(name) + '</span></span>';
+    const p = state.profile;
+    const user = state.user;
 
-    var admin = isAdmin(p);
-    var adminTab = $('#adminTab');
-    var adminBottom = $('#adminBottomTab');
-    if (adminTab) adminTab.hidden = !admin;
-    if (adminBottom) adminBottom.hidden = !admin;
-  }
+    if (!user) {
+      box.innerHTML = '<a class="account-link" href="#/login">로그인</a>';
+    } else {
+      const name = displayName();
+      const initial = String(name).trim().charAt(0) || '회';
+      box.innerHTML = '<span class="account-chip" title="' + escapeHtml(user.email || '') + '">' +
+        '<span class="avatar">' + escapeHtml(initial) + '</span>' +
+        '<span class="who">' + escapeHtml(name) + '</span></span>';
+    }
 
-  /* ---------------------------------------------------------------- 가이드북 */
-  function setGuidePanel(which) {
-    ['authPanel', 'pendingPanel', 'loadingPanel', 'setupPanel', 'videosPanel'].forEach(function (id) {
-      var el = document.getElementById(id);
-      if (el) el.hidden = id !== which;
+    const admin = isAdmin(p);
+    ['adminTab', 'adminBottomTab'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.hidden = !admin;
     });
   }
 
-  function renderGuide() {
-    if (state.route !== 'guide') return;
+  /* ---------------------------------------------------------------- 로그인 화면 */
+  function renderLogin() {
+    if (state.route !== 'login') return;
+    const authPanel = $('#authPanel');
+    const statePanel = $('#loginStatePanel');
+    const loadPanel = $('#loginLoadingPanel');
+    const setupPanel = $('#loginSetupPanel');
+    const show = (which) => {
+      [authPanel, statePanel, loadPanel, setupPanel].forEach((el) => {
+        if (el) el.hidden = el !== which;
+      });
+    };
 
     if (!state.configured) {
-      setGuidePanel('setupPanel');
-      $('#setupBody').textContent = 'Supabase 연결 정보가 아직 입력되지 않았습니다. config.js의 SUPABASE_URL과 SUPABASE_ANON_KEY를 채우면 회원 로그인과 영상 기능이 켜집니다.';
+      show(setupPanel);
+      $('#loginSetupBody').textContent = 'Supabase 연결 정보가 아직 입력되지 않았습니다. config.js의 SUPABASE_URL과 SUPABASE_ANON_KEY를 채우면 로그인과 예약이 켜집니다.';
       return;
     }
-    if (!state.authChecked) { setGuidePanel('loadingPanel'); return; }
-    if (!state.user) { setGuidePanel('authPanel'); return; }
+    if (!state.authChecked) { show(loadPanel); return; }
+    if (!state.user) { show(authPanel); return; }
 
-    if (state.profileState === 'loading' || state.profileState === 'idle') {
-      setGuidePanel('loadingPanel');
-      return;
-    }
+    if (state.profileState === 'loading' || state.profileState === 'idle') { show(loadPanel); return; }
     if (state.profileState === 'error') {
-      setGuidePanel('setupPanel');
-      $('#setupBody').textContent = '회원 정보를 불러오지 못했습니다. (' + state.profileError + ') 새로고침 후에도 계속되면 도립맨님께 알려 주세요.';
+      show(setupPanel);
+      $('#loginSetupBody').textContent = '회원 정보를 불러오지 못했습니다. (' + state.profileError + ') 새로고침 후에도 계속되면 도립맨님께 알려 주세요.';
       return;
     }
     if (state.profileState === 'missing') {
-      setGuidePanel('pendingPanel');
-      $('#pendingTitle').textContent = '프로필 준비 중';
-      $('#pendingBody').textContent = '가입은 완료되었지만 회원 정보가 아직 만들어지지 않았습니다. 잠시 후 새로고침을 눌러 주세요. 계속되면 도립맨님께 알려 주세요.';
-      $('#pendingUser').textContent = state.user.email || '';
+      show(statePanel);
+      $('#loginStateTitle').textContent = '프로필 준비 중';
+      $('#loginStateBody').textContent = '가입은 완료되었지만 회원 정보가 아직 만들어지지 않았습니다. 잠시 후 새로고침을 눌러 주세요. 계속되면 도립맨님께 알려 주세요.';
+      $('#loginStateUser').textContent = state.user.email || '';
+      return;
+    }
+    if (!canUse(state.profile)) {
+      show(statePanel);
+      $('#loginStateTitle').textContent = ui.pendingTitle || '승인 대기 중';
+      $('#loginStateBody').textContent = ui.pendingBody || '';
+      $('#loginStateUser').textContent = displayName() + ' · ' + (state.user.email || '');
       return;
     }
 
-    if (!canView(state.profile)) {
-      setGuidePanel('pendingPanel');
-      $('#pendingTitle').textContent = ui.pendingTitle || '승인 대기 중';
-      $('#pendingBody').textContent = ui.pendingBody || '';
-      var p = state.profile;
-      $('#pendingUser').textContent = (p.name ? p.name + ' · ' : '') + (p.email || state.user.email || '');
+    show(statePanel);
+    $('#loginStateTitle').textContent = displayName() + '님, 로그인되어 있습니다';
+    $('#loginStateBody').textContent = '수강권을 확인하고 수업을 예약할 수 있습니다.';
+    $('#loginStateUser').textContent = state.user.email || '';
+  }
+
+  /* ---------------------------------------------------------------- 내 예약 */
+  function myGate(title, body, actions) {
+    const gate = $('#myGate');
+    const bodyEl = $('#myBody');
+    if (!gate || !bodyEl) return;
+    gate.hidden = false;
+    bodyEl.hidden = true;
+    $('#myGateTitle').textContent = title;
+    $('#myGateBody').textContent = body || '';
+    if (actions) $('#myGateActions').innerHTML = actions;
+  }
+
+  function renderMy() {
+    if (state.route !== 'my') return;
+    const bodyEl = $('#myBody');
+
+    if (!state.configured) {
+      myGate('연결 설정이 필요합니다', 'config.js의 Supabase 연결 정보를 채우면 예약 기능이 켜집니다.',
+        '<a class="btn btn-ghost" href="#/">소개로 가기</a>');
+      return;
+    }
+    if (!state.authChecked) { myGate('확인 중입니다', '로그인 상태를 확인하고 있습니다.'); return; }
+    if (!state.user) {
+      myGate('로그인이 필요합니다', '로그인하면 내 수강권과 남은 회차를 확인하고 2주 안의 수업을 예약할 수 있습니다.',
+        '<a class="btn btn-primary" href="#/login">로그인</a>');
+      return;
+    }
+    if (state.profileState === 'loading' || state.profileState === 'idle') {
+      myGate('확인 중입니다', '회원 정보를 불러오고 있습니다.');
+      return;
+    }
+    if (state.profileState === 'error') {
+      myGate('회원 정보를 불러오지 못했습니다', state.profileError,
+        '<button class="btn btn-ghost" type="button" data-refresh-profile>다시 시도</button>');
+      return;
+    }
+    if (state.profileState === 'missing' || !canUse(state.profile)) {
+      myGate('승인 대기 중', ui.pendingBody || '가입 신청이 접수되었습니다. 도립맨님이 승인하면 예약할 수 있습니다.',
+        '<a class="btn btn-ghost" href="#/login">확인</a><button class="btn btn-quiet" type="button" data-logout>로그아웃</button>');
+      return;
+    }
+    if (state.myError && !state.overview) {
+      myGate('예약 정보를 불러오지 못했습니다', state.myError,
+        '<button class="btn btn-primary" type="button" data-retry-my>다시 시도</button>');
       return;
     }
 
-    setGuidePanel('videosPanel');
-    var name = (state.profile && state.profile.name) || '회원';
-    $('#guideHello').innerHTML = '<strong>' + escapeHtml(name) + '</strong>님, 오늘도 안전하게 훈련하세요.';
+    myGate('', '');
+    $('#myGate').hidden = true;
+    bodyEl.hidden = false;
+
+    $('#myHello').textContent = displayName() + '님';
+    $('#mySub').textContent = state.overview
+      ? '오늘 ' + fmtLong(state.overview.today) + ' · 예약은 2주 앞까지'
+      : '수강권과 예약을 불러오고 있습니다.';
+
+    renderPasses();
+    renderDateStrip();
+    renderSlots();
+    renderBookings();
+
+    const stale = state.overview && (Date.now() - state.myLoadedAt > 60000);
+    if (!state.myLoading && (stale || (!state.overview && !state.myTried))) {
+      state.myTried = true;
+      loadMyData();
+    }
+  }
+
+  async function loadMyData() {
+    if (!state.sb || !state.user || !canUse(state.profile)) return;
+    if (state.myLoading) return;
+    state.myLoading = true;
+    state.myError = '';
+    try {
+      const [overview, schedule] = await Promise.all([
+        rpc('get_my_overview'),
+        rpc('get_booking_schedule', { p_start_date: null, p_days: 14 })
+      ]);
+      if (overview && overview.ok) {
+        state.overview = overview;
+        if (!state.selDate) state.selDate = overview.today;
+        if (state.selDate < overview.today) state.selDate = overview.today;
+      }
+      if (schedule && schedule.ok) state.schedule = schedule;
+      if (overview && overview.ok) state.myLoadedAt = Date.now();
+      if (state.route === 'my') {
+        const bodyEl = $('#myBody');
+        if (bodyEl) bodyEl.hidden = false;
+        $('#myGate').hidden = true;
+        $('#mySub').textContent = state.overview
+          ? '오늘 ' + fmtLong(state.overview.today) + ' · 예약은 2주 앞까지'
+          : '';
+      }
+    } catch (err) {
+      state.myError = authErrorText(err);
+    } finally {
+      state.myLoading = false;
+    }
+    renderPasses();
+    renderDateStrip();
+    renderSlots();
+    renderBookings();
+    if (state.myError) toast(state.myError);
+  }
+
+  function renderPasses() {
+    const grid = $('#passGrid');
+    const empty = $('#passEmpty');
+    const note = $('#passNote');
+    if (!grid) return;
+
+    const passes = (state.overview && state.overview.passes) || [];
+    if (note) note.textContent = passes.length ? passes.length + '개' : '';
+
+    if (!passes.length) {
+      grid.innerHTML = '';
+      if (empty) empty.hidden = false;
+      return;
+    }
+    if (empty) empty.hidden = true;
+
+    grid.innerHTML = passes.map((p) => {
+      const total = Number(p.total) || 0;
+      const used = Number(p.used) || 0;
+      const remaining = Number(p.remaining) || 0;
+      const pct = total ? Math.min(100, Math.round(((used + (Number(p.booked) || 0)) / total) * 100)) : 0;
+      const stateText = !p.active ? '정지' : p.expired ? '기간 만료' : remaining > 0 ? dday(p.expires_on, state.overview.today) : '회차 소진';
+      const badgeClass = (p.usable ? 'is-ok' : 'is-warn');
+      return '<article class="pass-card ' + (p.usable ? 'is-accent' : 'is-off') + '">' +
+        '<div class="pass-top">' +
+          '<span class="pass-label">' + escapeHtml(p.label) + '</span>' +
+          '<span class="badge ' + badgeClass + '">' + escapeHtml(stateText) + '</span>' +
+        '</div>' +
+        '<div class="pass-count"><b>' + remaining + '</b><span>회 남음 · 총 ' + total + '회</span></div>' +
+        '<div class="pass-bar"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="pass-meta">' +
+          '<span>사용 ' + used + '회' + (Number(p.booked) ? ' · 예약 ' + p.booked + '회' : '') + '</span>' +
+          '<span>' + escapeHtml(fmtDot(p.expires_on)) + '까지</span>' +
+        '</div>' +
+        (p.note ? '<div class="pass-meta"><span>' + escapeHtml(p.note) + '</span></div>' : '') +
+      '</article>';
+    }).join('');
+  }
+
+  function renderDateStrip() {
+    const strip = $('#dateStrip');
+    if (!strip) return;
+    const today = (state.overview && state.overview.today) || (state.schedule && state.schedule.today);
+    if (!today) { strip.innerHTML = ''; return; }
+
+    const bookedDates = {};
+    ((state.overview && state.overview.reservations) || []).forEach((r) => {
+      if (r.status === 'booked') bookedDates[r.slot_date] = true;
+    });
+
+    let html = '';
+    for (let i = 0; i < 14; i++) {
+      const iso = addDaysIso(today, i);
+      const dow = weekdayOf(iso);
+      const active = state.selDate === iso;
+      const label = i === 0 ? '오늘' : (i === 1 ? '내일' : WEEKDAYS[dow]);
+      html += '<button class="date-chip' + (active ? ' is-active' : '') + (bookedDates[iso] ? ' has' : '') +
+        '" type="button" role="tab" aria-selected="' + (active ? 'true' : 'false') +
+        '" data-date="' + iso + '">' +
+        '<b>' + label + '</b><strong>' + parseIso(iso).getDate() + '</strong></button>';
+    }
+    strip.innerHTML = html;
+
+    const activeChip = strip.querySelector('.date-chip.is-active');
+    if (activeChip && activeChip.scrollIntoView) {
+      activeChip.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+  }
+
+  function slotsFor(dateIso) {
+    if (!state.schedule || !Array.isArray(state.schedule.slots)) return [];
+    return state.schedule.slots.filter((s) => String(s.slot_date).slice(0, 10) === dateIso);
+  }
+
+  function usablePass(program) {
+    const passes = (state.overview && state.overview.passes) || [];
+    return passes.find((p) => p.program_type === program && p.usable) || null;
+  }
+
+  function renderSlots() {
+    const list = $('#slotList');
+    const empty = $('#slotEmpty');
+    if (!list) return;
+    const date = state.selDate;
+    if (!date) { list.innerHTML = ''; if (empty) empty.hidden = true; return; }
+
+    const slots = slotsFor(date);
+    if (!slots.length) {
+      list.innerHTML = '';
+      if (empty) { empty.hidden = false; empty.textContent = '이 날은 수업이 없습니다.'; }
+      return;
+    }
+    if (empty) empty.hidden = true;
+
+    list.innerHTML = slots.map((s) => {
+      const duration = 1;
+      const mine = s.my_status;
+      const programs = KIND_PROGRAMS[s.slot_kind] || ['60'];
+      const hasPass = programs.some((p) => usablePass(p));
+      let right;
+      if (mine === 'booked') {
+        right = '<span class="slot-state is-mine">예약됨</span>';
+      } else if (mine === 'attended') {
+        right = '<span class="slot-state">출석 완료</span>';
+      } else if (mine === 'noshow') {
+        right = '<span class="slot-state">노쇼</span>';
+      } else if (s.past) {
+        right = '<span class="slot-state">지난 시간</span>';
+      } else if (!s.open) {
+        right = '<span class="slot-state">마감</span>';
+      } else if (!hasPass) {
+        right = '<span class="slot-state">수강권 없음</span>';
+      } else {
+        right = '<button class="slot-cta" type="button" data-book-hour="' + s.start_hour + '">예약</button>';
+      }
+      const off = (s.past || !s.open) && !mine ? ' is-off' : '';
+      const mineClass = mine === 'booked' ? ' is-mine' : '';
+      return '<div class="slot-row' + off + mineClass + '">' +
+        '<div class="slot-time">' + hh(s.start_hour) + '<span>– ' + hh(s.start_hour + duration) + '</span></div>' +
+        '<div class="slot-prog">' + escapeHtml(s.label) + '</div>' +
+        right +
+      '</div>';
+    }).join('');
+  }
+
+  function renderBookings() {
+    const upcoming = $('#upcomingList');
+    const upcomingEmpty = $('#upcomingEmpty');
+    const upcomingNote = $('#upcomingNote');
+    const history = $('#historyList');
+    const historyEmpty = $('#historyEmpty');
+    if (!upcoming || !history) return;
+
+    const today = (state.overview && state.overview.today) || null;
+    const res = (state.overview && state.overview.reservations) || [];
+
+    const up = res.filter((r) => r.status === 'booked' && (!today || r.slot_date >= today))
+      .sort((a, b) => (a.slot_date + a.start_hour).localeCompare(b.slot_date + b.start_hour));
+    const past = res.filter((r) => !(r.status === 'booked' && (!today || r.slot_date >= today)))
+      .sort((a, b) => (b.slot_date + b.start_hour).localeCompare(a.slot_date + a.start_hour));
+
+    if (upcomingNote) upcomingNote.textContent = up.length ? up.length + '건' : '';
+
+    if (!up.length) {
+      upcoming.innerHTML = '';
+      if (upcomingEmpty) upcomingEmpty.hidden = false;
+    } else {
+      if (upcomingEmpty) upcomingEmpty.hidden = true;
+      upcoming.innerHTML = up.map((r) => reservationCard(r, true)).join('');
+    }
+
+    if (!past.length) {
+      history.innerHTML = '';
+      if (historyEmpty) historyEmpty.hidden = false;
+    } else {
+      if (historyEmpty) historyEmpty.hidden = true;
+      history.innerHTML = past.slice(0, 40).map((r) => reservationCard(r, false)).join('');
+    }
+  }
+
+  function reservationCard(r, withCancel) {
+    const sessionText = r.session_index && r.pass_total
+      ? '총 ' + r.pass_total + '회 중 ' + r.session_index + '회째'
+      : '';
+    let action = '';
+    if (withCancel) {
+      action = r.can_cancel
+        ? '<button class="btn-mini is-danger" type="button" data-cancel-res="' + escapeHtml(r.id) + '">취소</button>'
+        : '<span class="badge">취소 불가</span>';
+    } else {
+      action = '<span class="badge ' + (STATUS_BADGE[r.status] || '') + '">' + escapeHtml(STATUS_LABEL[r.status] || r.status) + '</span>';
+    }
+    return '<div class="bk-card">' +
+      '<div class="bk-date"><b>' + fmtDot(r.slot_date) + '</b><span>' + WEEKDAYS[r.weekday] + '</span></div>' +
+      '<div class="bk-main">' +
+        '<span class="bk-title">' + escapeHtml(r.label) + ' · ' + rangeLabel(r.start_hour, r.duration_hours) + '</span>' +
+        '<span class="bk-sub">' + escapeHtml(sessionText) +
+          (r.pass_remaining != null ? ' · 남은 ' + r.pass_remaining + '회' : '') + '</span>' +
+      '</div>' +
+      '<div class="bk-actions">' + action + '</div>' +
+    '</div>';
+  }
+
+  /* ---- 예약 대화상자 ---- */
+  function openBookSheet(slot) {
+    const sheet = $('#bookSheet');
+    if (!sheet) return;
+    state.bookingBusy = false;
+    $('#bookSheetDate').textContent = fmtLong(slot.slot_date);
+    $('#bookSheetTitle').textContent = hh(slot.start_hour) + ' 수업';
+    setMsg($('#bookSheetMsg'), '');
+
+    const programs = KIND_PROGRAMS[slot.slot_kind] || ['60'];
+    let html = '';
+    let any = false;
+
+    programs.forEach((program) => {
+      const pass = usablePass(program);
+      const isTwo = program === '120';
+      const roomOk = isTwo ? !!slot.open_120 : !!slot.open;
+      const duration = isTwo ? 2 : 1;
+      const label = PROGRAM_LABEL[program];
+
+      let reason = '';
+      if (!pass) reason = '사용할 수 있는 수강권이 없습니다';
+      else if (!roomOk) reason = isTwo ? '두 시간 중 한 시간이 마감이거나 열려 있지 않습니다' : '정원이 찼습니다';
+      const disabled = !!reason;
+      if (!disabled) any = true;
+
+      html += '<button class="option-btn" type="button" ' + (disabled ? 'disabled' : '') +
+        ' data-book-program="' + program + '" data-book-hour="' + slot.start_hour + '">' +
+        '<strong>' + escapeHtml(label) + ' · ' + rangeLabel(slot.start_hour, duration) + '</strong>' +
+        '<span>' + (reason ? escapeHtml(reason)
+          : '남은 ' + pass.remaining + '회 · 예약하면 ' + (pass.remaining - 1) + '회 남습니다') + '</span>' +
+      '</button>';
+    });
+
+    if (!any) {
+      html += '<p class="sheet-note sheet-note-quiet">수강권이 없거나 그 시간에 자리가 없습니다. 도립맨님께 문의해 주세요.</p>';
+    }
+
+    $('#bookSheetBody').innerHTML = html;
+    openDialog(sheet);
+  }
+
+  async function bookSlot(program, startHour) {
+    if (state.bookingBusy) return;
+    const slot = slotsFor(state.selDate).find((s) => Number(s.start_hour) === Number(startHour));
+    if (!slot) return;
+    state.bookingBusy = true;
+    const msg = $('#bookSheetMsg');
+    setMsg(msg, '예약하는 중입니다…', true);
+
+    try {
+      const res = await rpc('book_slot', {
+        p_date: slot.slot_date,
+        p_start_hour: Number(startHour),
+        p_program_type: program,
+        p_pass_id: null,
+        p_user_id: null
+      });
+      if (!res || !res.ok) {
+        setMsg(msg, (res && res.message) || '예약하지 못했습니다.');
+        state.bookingBusy = false;
+        return;
+      }
+      $('#bookSheet').close();
+      toast((res && res.message) || '예약했습니다.');
+      await loadMyData();
+    } catch (err) {
+      setMsg(msg, authErrorText(err));
+    } finally {
+      state.bookingBusy = false;
+    }
+  }
+
+  /* ---- 예약 취소 ---- */
+  function openCancelSheet(id) {
+    const r = ((state.overview && state.overview.reservations) || []).find((x) => String(x.id) === String(id));
+    if (!r) return;
+    state.pendingCancel = id;
+    $('#cancelSheetTitle').textContent = fmtLong(r.slot_date) + ' ' + rangeLabel(r.start_hour, r.duration_hours);
+    $('#cancelSheetBody').textContent = r.label + ' 예약을 취소합니다. 회차는 차감되지 않습니다.';
+    openDialog($('#cancelSheet'));
+  }
+
+  async function confirmCancel() {
+    const id = state.pendingCancel;
+    if (!id) return;
+    const btn = $('#cancelConfirmBtn');
+    btn.disabled = true;
+    try {
+      const res = await rpc('cancel_my_reservation', { p_reservation_id: id });
+      $('#cancelSheet').close();
+      if (res && res.ok) {
+        toast('예약을 취소했습니다.');
+        await loadMyData();
+      } else {
+        toast((res && res.message) || '취소하지 못했습니다.');
+      }
+    } catch (err) {
+      toast(authErrorText(err));
+    } finally {
+      btn.disabled = false;
+      state.pendingCancel = null;
+    }
+  }
+
+  /* ---------------------------------------------------------------- 가이드북 */
+  function renderGuide() {
+    if (state.route !== 'guide') return;
+    const gate = $('#guideGate');
+    const panel = $('#videosPanel');
+    if (!gate || !panel) return;
+
+    if (!state.configured) {
+      gate.hidden = false; panel.hidden = true;
+      $('#guideGateTitle').textContent = '연결 설정이 필요합니다';
+      $('#guideGateBody').textContent = 'config.js의 Supabase 연결 정보를 채우면 가이드북이 열립니다.';
+      return;
+    }
+    if (!state.authChecked) {
+      gate.hidden = false; panel.hidden = true;
+      $('#guideGateTitle').textContent = '확인 중입니다';
+      $('#guideGateBody').textContent = '로그인 상태를 확인하고 있습니다.';
+      return;
+    }
+    if (!state.user) {
+      gate.hidden = false; panel.hidden = true;
+      $('#guideGateTitle').textContent = '로그인이 필요합니다';
+      $('#guideGateBody').textContent = '로그인하면 챕터별 훈련 영상을 볼 수 있습니다.';
+      return;
+    }
+    if (state.profileState === 'loading' || state.profileState === 'idle') {
+      gate.hidden = false; panel.hidden = true;
+      $('#guideGateTitle').textContent = '확인 중입니다';
+      $('#guideGateBody').textContent = '회원 정보를 불러오고 있습니다.';
+      return;
+    }
+    if (!canUse(state.profile)) {
+      gate.hidden = false; panel.hidden = true;
+      $('#guideGateTitle').textContent = ui.pendingTitle || '승인 대기 중';
+      $('#guideGateBody').textContent = ui.pendingBody || '';
+      return;
+    }
+
+    gate.hidden = true;
+    panel.hidden = false;
+    $('#guideHello').innerHTML = '<strong>' + escapeHtml(displayName()) + '</strong>님, 오늘도 안전하게 훈련하세요.';
     if (!state.videos.length) loadVideos();
   }
 
-  function loadVideos() {
+  async function loadVideos() {
     if (!state.sb) return;
-    state.sb.from('videos')
-      .select('id,chapter,title,description,video_url,sort_order,created_at')
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true })
-      .then(function (res) {
-        if (res.error) {
-          $('#videoEmpty').hidden = false;
-          $('#videoEmpty').textContent = '영상을 불러오지 못했습니다. (' + res.error.message + ')';
-          $('#videoList').innerHTML = '';
-          return;
-        }
-        state.videos = res.data || [];
-        renderChapterChips();
-        renderVideos();
-        if (state.route === 'admin' && isAdmin(state.profile)) renderAdminVideos();
-      });
+    try {
+      const rows = await query(
+        state.sb.from('videos')
+          .select('id,chapter,title,description,video_url,sort_order,created_at')
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true })
+      );
+      state.videos = rows || [];
+    } catch (err) {
+      state.videos = [];
+      const empty = $('#videoEmpty');
+      if (empty) {
+        empty.hidden = false;
+        empty.textContent = '영상을 불러오지 못했습니다. (' + err.message + ')';
+      }
+    }
+    renderChapterChips();
+    renderVideos();
+    if (state.route === 'admin' && isAdmin(state.profile)) renderAdminVideos();
   }
 
   function renderChapterChips() {
-    var box = $('#chapterChips');
-    var chapters = [];
-    state.videos.forEach(function (v) {
-      var c = (v.chapter || '기타').trim();
+    const box = $('#chapterChips');
+    if (!box) return;
+    const chapters = [];
+    state.videos.forEach((v) => {
+      const c = (v.chapter || '기타').trim();
       if (chapters.indexOf(c) === -1) chapters.push(c);
     });
     if (state.activeChapter !== '__all' && chapters.indexOf(state.activeChapter) === -1) {
       state.activeChapter = '__all';
     }
-    var html = '<button class="chip' + (state.activeChapter === '__all' ? ' is-active' : '') +
+    let html = '<button class="chip' + (state.activeChapter === '__all' ? ' is-active' : '') +
       '" type="button" data-chapter="__all" role="tab">전체</button>';
-    chapters.forEach(function (c) {
+    chapters.forEach((c) => {
       html += '<button class="chip' + (state.activeChapter === c ? ' is-active' : '') +
         '" type="button" data-chapter="' + escapeHtml(c) + '" role="tab">' + escapeHtml(c) + '</button>';
     });
@@ -480,28 +1092,29 @@
   }
 
   function renderVideos() {
-    var list = $('#videoList');
-    var empty = $('#videoEmpty');
-    var items = state.videos.filter(function (v) {
-      return state.activeChapter === '__all' || ((v.chapter || '기타').trim() === state.activeChapter);
-    });
+    const list = $('#videoList');
+    const empty = $('#videoEmpty');
+    if (!list) return;
+    const items = state.videos.filter((v) => state.activeChapter === '__all' || ((v.chapter || '기타').trim() === state.activeChapter));
 
     if (!items.length) {
       list.innerHTML = '';
-      empty.hidden = false;
-      empty.textContent = state.videos.length
-        ? '이 챕터에는 아직 영상이 없습니다.'
-        : '아직 등록된 영상이 없습니다. 도립맨님이 곧 올려 드립니다.';
+      if (empty) {
+        empty.hidden = false;
+        empty.textContent = state.videos.length
+          ? '이 챕터에는 아직 영상이 없습니다.'
+          : '아직 등록된 영상이 없습니다. 도립맨님이 곧 올려 드립니다.';
+      }
       return;
     }
-    empty.hidden = true;
+    if (empty) empty.hidden = true;
 
-    list.innerHTML = items.map(function (v) {
-      var info = parseVideoUrl(v.video_url);
-      var thumb = info && info.thumb
+    list.innerHTML = items.map((v) => {
+      const info = parseVideoUrl(v.video_url);
+      const thumb = info && info.thumb
         ? '<img src="' + escapeHtml(info.thumb) + '" alt="" loading="lazy" />'
         : '';
-      var chapter = (v.chapter || '기타').trim();
+      const chapter = (v.chapter || '기타').trim();
       return '<article class="video-card" data-id="' + escapeHtml(v.id) + '">' +
         '<button class="video-head" type="button" aria-expanded="false">' +
           '<span class="video-thumb">' + thumb + '<span class="play" aria-hidden="true">▶</span></span>' +
@@ -519,28 +1132,27 @@
 
   function toggleVideoCard(card) {
     if (!card) return;
-    var body = card.querySelector('.video-body');
-    var head = card.querySelector('.video-head');
-    var open = !card.classList.contains('is-open');
+    const body = card.querySelector('.video-body');
+    const head = card.querySelector('.video-head');
+    const open = !card.classList.contains('is-open');
 
-    // 한 번에 하나만 재생
-    $$('.video-card.is-open').forEach(function (other) {
+    $$('.video-card.is-open').forEach((other) => {
       if (other === card) return;
       other.classList.remove('is-open');
-      other.querySelector('.video-body').innerHTML = '';
-      var h = other.querySelector('.video-head');
+      const b = other.querySelector('.video-body');
+      if (b) b.innerHTML = '';
+      const h = other.querySelector('.video-head');
       if (h) h.setAttribute('aria-expanded', 'false');
     });
 
     card.classList.toggle('is-open', open);
     if (head) head.setAttribute('aria-expanded', open ? 'true' : 'false');
-
     if (!open) { body.innerHTML = ''; return; }
 
-    var id = card.getAttribute('data-id');
-    var video = state.videos.filter(function (v) { return String(v.id) === String(id); })[0];
+    const id = card.getAttribute('data-id');
+    const video = state.videos.find((v) => String(v.id) === String(id));
     if (!video) { body.innerHTML = ''; return; }
-    var info = parseVideoUrl(video.video_url);
+    const info = parseVideoUrl(video.video_url);
     if (!info) {
       body.innerHTML = '<p class="video-note">영상 주소를 재생할 수 없습니다. 도립맨님께 알려 주세요.</p>';
       return;
@@ -551,158 +1163,511 @@
   /* ---------------------------------------------------------------- 관리자 */
   function renderAdmin() {
     if (state.route !== 'admin') return;
-    var gate = $('#adminGate');
-    var body = $('#adminBody');
-    if (!state.user) {
+    const gate = $('#adminGate');
+    const body = $('#adminBody');
+    if (!gate || !body) return;
+
+    const showGate = (title, text) => {
       gate.hidden = false;
-      gate.querySelector('h3').textContent = '로그인이 필요합니다';
-      gate.querySelector('p').textContent = '회원 가이드북에서 관리자 계정으로 로그인해 주세요.';
       body.hidden = true;
-      return;
-    }
+      gate.querySelector('h3').textContent = title;
+      gate.querySelector('p').textContent = text;
+    };
+
+    if (!state.user) { showGate('로그인이 필요합니다', '관리자 계정으로 로그인해 주세요.'); return; }
     if (state.profileState === 'loading' || state.profileState === 'idle') {
-      gate.hidden = false;
-      gate.querySelector('h3').textContent = '확인 중입니다';
-      gate.querySelector('p').textContent = '회원 정보를 불러오는 중입니다.';
-      body.hidden = true;
-      return;
+      showGate('확인 중입니다', '회원 정보를 불러오는 중입니다.'); return;
     }
-    if (!isAdmin(state.profile)) {
-      gate.hidden = false;
-      gate.querySelector('h3').textContent = '관리자 전용입니다';
-      gate.querySelector('p').textContent = '관리자 계정으로 로그인해 주세요.';
-      body.hidden = true;
-      return;
-    }
+    if (!isAdmin(state.profile)) { showGate('관리자 전용입니다', '관리자 계정으로 로그인해 주세요.'); return; }
+
     gate.hidden = true;
     body.hidden = false;
     switchAdminTab(state.adminTab);
   }
 
   function switchAdminTab(tab) {
-    state.adminTab = tab === 'videos' ? 'videos' : 'members';
-    $$('[data-admin-tab]').forEach(function (el) {
-      var active = el.getAttribute('data-admin-tab') === state.adminTab;
+    state.adminTab = ['schedule', 'members', 'videos'].indexOf(tab) === -1 ? 'schedule' : tab;
+    $$('[data-admin-tab]').forEach((el) => {
+      const active = el.getAttribute('data-admin-tab') === state.adminTab;
       el.classList.toggle('is-active', active);
       el.setAttribute('aria-selected', active ? 'true' : 'false');
     });
-    $('#adminMembers').hidden = state.adminTab !== 'members';
-    $('#adminVideos').hidden = state.adminTab !== 'videos';
-    if (state.adminTab === 'members') loadMembers();
+    const map = { schedule: '#adminSchedule', members: '#adminMembers', videos: '#adminVideos' };
+    Object.keys(map).forEach((key) => {
+      const el = $(map[key]);
+      if (el) el.hidden = key !== state.adminTab;
+    });
+
+    if (state.adminTab === 'schedule') {
+      if (!state.adminDate) state.adminDate = (state.overview && state.overview.today) || toIso(new Date());
+      const input = $('#adminDate');
+      if (input && input.value !== state.adminDate) input.value = state.adminDate;
+      loadAdminDay();
+    }
+    if (state.adminTab === 'members') loadAdminMembers();
     if (state.adminTab === 'videos') { loadVideos(); renderAdminVideos(); }
   }
 
-  function loadMembers(force) {
+  async function loadAdminDay() {
     if (!state.sb || !isAdmin(state.profile)) return;
-    if (state.membersLoading) return;
-    if (state.members.length && !force) { renderMembers(); return; }
-    state.membersLoading = true;
-    $('#memberList').innerHTML = '<p class="empty">회원 목록을 불러오는 중입니다…</p>';
+    if (state.adminLoading) return;
+    if (!state.adminDate) state.adminDate = toIso(new Date());
+    state.adminLoading = true;
+    state.adminError = '';
+    const list = $('#adminSlotList');
+    if (list) list.innerHTML = '<p class="empty">불러오는 중입니다…</p>';
 
-    state.sb.from('profiles')
-      .select('id,name,email,approved,role,created_at')
-      .order('created_at', { ascending: false })
-      .then(function (res) {
-        state.membersLoading = false;
-        if (res.error) {
-          $('#memberList').innerHTML = '<p class="empty">회원 목록을 불러오지 못했습니다. (' +
-            escapeHtml(res.error.message) + ')</p>';
-          return;
-        }
-        state.members = res.data || [];
-        renderMembers();
+    try {
+      const day = await rpc('admin_day_schedule', { p_date: state.adminDate });
+      if (day && day.ok) state.adminDay = day;
+      else state.adminDay = null;
+    } catch (err) {
+      state.adminError = authErrorText(err);
+    } finally {
+      state.adminLoading = false;
+    }
+    renderAdminDay();
+    if (state.adminError) toast(state.adminError);
+  }
+
+  function renderAdminDay() {
+    const list = $('#adminSlotList');
+    const empty = $('#adminSlotEmpty');
+    const summary = $('#adminDaySummary');
+    if (!list) return;
+
+    const day = state.adminDay;
+    if (!day) {
+      list.innerHTML = '';
+      if (empty) { empty.hidden = false; empty.textContent = '현황을 불러오지 못했습니다.'; }
+      if (summary) summary.textContent = '';
+      return;
+    }
+
+    const slots = day.slots || [];
+    if (summary) {
+      summary.innerHTML = fmtLong(day.date) + ' · <strong>' + slots.length + '타임</strong>' +
+        (day.version_label ? ' · ' + escapeHtml(day.version_label) + ' 시간표' : '');
+    }
+
+    if (!slots.length) {
+      list.innerHTML = '';
+      if (empty) { empty.hidden = false; empty.textContent = '이 날은 수업이 없습니다.'; }
+      return;
+    }
+    if (empty) empty.hidden = true;
+
+    list.innerHTML = slots.map((s) => {
+      const people = (s.reservations || []).map((r) => {
+        const isStart = Number(r.start_hour) === Number(s.start_hour);
+        const sessionText = r.session_index && r.pass_total
+          ? r.session_index + '/' + r.pass_total + '회'
+          : '';
+        const remainText = r.pass_remaining != null ? '남은 ' + r.pass_remaining + '회' : '';
+        const actions = statusActions(r);
+        return '<div class="aperson">' +
+          '<div class="ap-line">' +
+            '<span class="ap-name">' + escapeHtml(r.name) + '</span>' +
+            '<span class="badge ' + (STATUS_BADGE[r.status] || '') + '">' + escapeHtml(STATUS_LABEL[r.status] || r.status) + '</span>' +
+            '<span class="ap-meta">' + escapeHtml(r.label) + (isStart ? '' : ' · ' + hh(r.start_hour) + '부터') + '</span>' +
+          '</div>' +
+          '<div class="ap-line">' +
+            '<span class="ap-meta">' + escapeHtml([sessionText, remainText].filter(Boolean).join(' · ')) + '</span>' +
+            '<div class="ap-actions">' + actions + '</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      const full = Number(s.load) >= Number(s.capacity);
+      return '<div class="aslot' + (people ? '' : ' is-empty') + '">' +
+        '<div class="aslot-head">' +
+          '<span class="aslot-time">' + hh(s.start_hour) + '</span>' +
+          '<span class="aslot-prog">' + escapeHtml(s.label) + '</span>' +
+          '<span class="aslot-count' + (full ? ' is-full' : '') + '"><b>' + s.load + '</b> / ' + s.capacity + '명</span>' +
+          '<button class="btn-mini" type="button" data-manual-hour="' + s.start_hour + '">+ 예약</button>' +
+        '</div>' + people +
+      '</div>';
+    }).join('');
+  }
+
+  function statusActions(r) {
+    const buttons = [];
+    if (r.status === 'booked') {
+      buttons.push('<button class="btn-mini is-ok" type="button" data-status="attended" data-res="' + escapeHtml(r.id) + '">출석</button>');
+      buttons.push('<button class="btn-mini is-warn" type="button" data-status="noshow" data-res="' + escapeHtml(r.id) + '">노쇼</button>');
+      buttons.push('<button class="btn-mini is-danger" type="button" data-status="canceled" data-res="' + escapeHtml(r.id) + '">취소</button>');
+    } else if (r.status === 'attended') {
+      buttons.push('<button class="btn-mini" type="button" data-status="booked" data-res="' + escapeHtml(r.id) + '">복구</button>');
+      buttons.push('<button class="btn-mini is-warn" type="button" data-status="noshow" data-res="' + escapeHtml(r.id) + '">노쇼</button>');
+      buttons.push('<button class="btn-mini is-danger" type="button" data-status="canceled" data-res="' + escapeHtml(r.id) + '">취소</button>');
+    } else if (r.status === 'noshow') {
+      buttons.push('<button class="btn-mini" type="button" data-status="booked" data-res="' + escapeHtml(r.id) + '">복구</button>');
+      buttons.push('<button class="btn-mini is-ok" type="button" data-status="attended" data-res="' + escapeHtml(r.id) + '">출석</button>');
+      buttons.push('<button class="btn-mini is-danger" type="button" data-status="canceled" data-res="' + escapeHtml(r.id) + '">취소</button>');
+    }
+    return buttons.join('');
+  }
+
+  async function setReservationStatus(id, status) {
+    const label = STATUS_LABEL[status] || status;
+    const ok = await askConfirm({
+      eyebrow: '예약 처리',
+      title: status === 'canceled' ? '예약을 취소할까요?' : (status === 'noshow' ? '노쇼로 차감할까요?' : label + '으로 바꿀까요?'),
+      body: status === 'noshow'
+        ? '노쇼는 회차 1회가 차감됩니다. 수강권 남은 회차가 하나 줄어듭니다.'
+        : (status === 'booked' ? '차감했던 회차를 되돌리고 예약 상태로 되돌립니다.' : '예약자에게 따로 알려 주세요.'),
+      okText: label,
+      danger: status === 'canceled' || status === 'noshow'
+    });
+    if (!ok) return;
+
+    try {
+      const res = await rpc('admin_set_reservation_status', { p_reservation_id: id, p_status: status });
+      if (res && res.ok) {
+        toast('상태를 「' + label + '」로 바꿨습니다.');
+        await loadAdminDay();
+        if (state.adminMembers) loadAdminMembers(true);
+      } else {
+        toast((res && res.message) || '바꾸지 못했습니다.');
+      }
+    } catch (err) {
+      toast(authErrorText(err));
+    }
+  }
+
+  /* ---- 수동 예약 ---- */
+  async function openManualSheet(startHour) {
+    const day = state.adminDay;
+    if (!day) return;
+    const slot = (day.slots || []).find((s) => Number(s.start_hour) === Number(startHour));
+    if (!slot) return;
+    state.manualCtx = slot;
+
+    $('#manualSheetDate').textContent = fmtLong(day.date) + ' ' + hh(slot.start_hour);
+    $('#manualSheetTitle').textContent = slot.label + ' · ' + slot.load + ' / ' + slot.capacity + '명';
+    setMsg($('#manualSheetMsg'), '');
+
+    const programs = KIND_PROGRAMS[slot.slot_kind] || ['60'];
+    $('#manualSheetBody').innerHTML =
+      '<label class="field"><span>회원</span><select id="manualMember"><option value="">회원을 골라 주세요</option></select></label>' +
+      '<label class="field"><span>프로그램</span><select id="manualProgram">' +
+        programs.map((p) => '<option value="' + p + '">' + escapeHtml(PROGRAM_LABEL[p]) + '</option>').join('') +
+      '</select></label>' +
+      '<p class="sheet-note sheet-note-quiet">회원의 남은 수강권에서 한 회차를 씁니다. 수강권이 없으면 예약되지 않습니다.</p>';
+
+    openDialog($('#manualSheet'));
+    await ensureAdminMembers();
+
+    const members = (state.adminMembers || []).filter((m) => m.approved || m.role === 'admin');
+    const sel = $('#manualMember');
+    if (sel) {
+      sel.innerHTML = '<option value="">회원을 골라 주세요</option>' + members.map((m) => {
+        const ps = passesOf(m.id);
+        const summary = ps.length
+          ? ps.map((p) => (PROGRAM_LABEL[p.program_type] || p.program_type) + ' ' + passRemaining(p) + '회').join(' / ')
+          : '수강권 없음';
+        return '<option value="' + escapeHtml(m.id) + '">' + escapeHtml((m.name || m.email || '회원') + ' · ' + summary) + '</option>';
+      }).join('');
+    }
+  }
+
+  async function confirmManualBook() {
+    const slot = state.manualCtx;
+    const memberId = $('#manualMember') ? $('#manualMember').value : '';
+    const program = $('#manualProgram') ? $('#manualProgram').value : '';
+    const msg = $('#manualSheetMsg');
+    if (!slot) return;
+    if (!memberId) { setMsg(msg, '회원을 골라 주세요.'); return; }
+    if (!program) { setMsg(msg, '프로그램을 골라 주세요.'); return; }
+
+    const btn = $('#manualConfirmBtn');
+    btn.disabled = true;
+    setMsg(msg, '예약하는 중입니다…', true);
+    try {
+      const res = await rpc('book_slot', {
+        p_date: slot.slot_date || state.adminDate,
+        p_start_hour: Number(slot.start_hour),
+        p_program_type: program,
+        p_pass_id: null,
+        p_user_id: memberId
       });
+      if (!res || !res.ok) {
+        setMsg(msg, (res && res.message) || '예약하지 못했습니다.');
+        return;
+      }
+      $('#manualSheet').close();
+      toast('예약을 추가했습니다.');
+      await loadAdminDay();
+      loadAdminMembers(true);
+    } catch (err) {
+      setMsg(msg, authErrorText(err));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  /* ---- 회원 · 수강권 ---- */
+  function passesOf(memberId) {
+    return (state.adminPasses || []).filter((p) => String(p.user_id) === String(memberId));
+  }
+  function passRemaining(p) {
+    const booked = (state.adminBooked && state.adminBooked[p.id]) || 0;
+    return Math.max(0, Number(p.total_sessions) - Number(p.used_sessions) - booked);
+  }
+
+  async function ensureAdminMembers(force) {
+    if (state.adminMembers && state.adminPasses && !force) return;
+    if (!state.sb || !isAdmin(state.profile)) return;
+    try {
+      const [profiles, passes, booked] = await Promise.all([
+        query(state.sb.from('profiles').select('id,name,email,approved,role,created_at').order('created_at', { ascending: false })),
+        query(state.sb.from('passes').select('id,user_id,program_type,total_sessions,used_sessions,started_on,expires_on,active,note').order('expires_on', { ascending: false })),
+        query(state.sb.from('reservations').select('pass_id').eq('status', 'booked'))
+      ]);
+      state.adminMembers = profiles || [];
+      state.adminPasses = passes || [];
+      const counted = {};
+      (booked || []).forEach((r) => {
+        if (!r.pass_id) return;
+        counted[r.pass_id] = (counted[r.pass_id] || 0) + 1;
+      });
+      state.adminBooked = counted;
+    } catch (err) {
+      toast(authErrorText(err));
+    }
+  }
+
+  async function loadAdminMembers(force) {
+    const list = $('#memberList');
+    const empty = $('#memberEmpty');
+    if (list && (!state.adminMembers || force)) list.innerHTML = '<p class="empty">불러오는 중입니다…</p>';
+    await ensureAdminMembers(force);
+    renderMembers();
+    void empty;
   }
 
   function renderMembers() {
-    var list = $('#memberList');
-    var empty = $('#memberEmpty');
-    var members = state.members;
-    $('#memberCount').textContent = members.length ? String(members.length) : '';
+    const list = $('#memberList');
+    const empty = $('#memberEmpty');
+    if (!list) return;
+    const members = state.adminMembers || [];
+    const count = $('#memberCount');
+    if (count) count.textContent = members.length ? String(members.length) : '';
 
     if (!members.length) {
       list.innerHTML = '';
-      empty.hidden = false;
+      if (empty) empty.hidden = false;
       return;
     }
-    empty.hidden = true;
+    if (empty) empty.hidden = true;
 
-    list.innerHTML = members.map(function (m) {
-      var name = m.name || (m.email || '').split('@')[0] || '이름 없음';
-      var badges = '';
-      if (m.role === 'admin') badges += '<span class="badge is-admin">관리자</span>';
-      badges += m.approved
-        ? '<span class="badge is-approved">승인됨</span>'
-        : '<span class="badge">대기</span>';
-      var action = m.role === 'admin'
+    const today = (state.overview && state.overview.today) || toIso(new Date());
+
+    list.innerHTML = members.map((m) => {
+      const name = m.name || (m.email || '').split('@')[0] || '이름 없음';
+      const badges = [];
+      if (m.role === 'admin') badges.push('<span class="badge is-admin">관리자</span>');
+      badges.push(m.approved
+        ? '<span class="badge is-ok">승인됨</span>'
+        : '<span class="badge">대기</span>');
+
+      const ps = passesOf(m.id).sort((a, b) => String(b.expires_on).localeCompare(String(a.expires_on)));
+      const passChips = ps.length
+        ? ps.map((p) => {
+            const expired = String(p.expires_on) < today;
+            const cls = (!p.active || expired) ? '' : 'is-accent';
+            return '<span class="badge ' + cls + '">' + escapeHtml(PROGRAM_LABEL[p.program_type] || p.program_type) +
+              ' ' + passRemaining(p) + '/' + p.total_sessions + '회' +
+              (expired ? ' · 만료' : (!p.active ? ' · 정지' : '')) + '</span>';
+          }).join('')
+        : '<span class="badge">수강권 없음</span>';
+
+      const approveBtn = m.role === 'admin'
         ? '<span class="member-note">관리자 계정</span>'
-        : '<button class="btn btn-sm member-toggle ' + (m.approved ? 'btn-danger' : 'btn-primary') +
-            '" type="button" data-approve="' + escapeHtml(m.id) + '" data-next="' + (m.approved ? 'false' : 'true') + '">' +
-            (m.approved ? '승인 취소' : '승인') +
-          '</button>';
+        : '<button class="btn btn-sm ' + (m.approved ? 'btn-danger' : 'btn-primary') + '" type="button" data-approve="' +
+            escapeHtml(m.id) + '" data-next="' + (m.approved ? 'false' : 'true') + '">' +
+            (m.approved ? '승인 취소' : '승인') + '</button>';
+
       return '<div class="member-row" data-id="' + escapeHtml(m.id) + '">' +
           '<div class="member-main">' +
-            '<span class="member-name">' + escapeHtml(name) + badges + '</span>' +
+            '<span class="member-name">' + escapeHtml(name) + badges.join('') + '</span>' +
             '<span class="member-email">' + escapeHtml(m.email || '') + '</span>' +
-            '<span class="member-date">가입 ' + escapeHtml(formatDate(m.created_at)) + '</span>' +
-          '</div>' + action +
+            '<span class="member-date">가입 ' + escapeHtml(String(m.created_at || '').slice(0, 10).replace(/-/g, '.')) + '</span>' +
+            '<div class="member-passes">' + passChips + '</div>' +
+          '</div>' +
+          '<div class="member-actions">' + approveBtn +
+            '<button class="btn btn-ghost btn-sm" type="button" data-member-pass="' + escapeHtml(m.id) + '">수강권</button>' +
+          '</div>' +
         '</div>';
     }).join('');
   }
 
-  function toggleApprove(button) {
-    var id = button.getAttribute('data-approve');
-    var next = button.getAttribute('data-next') === 'true';
-    var member = state.members.filter(function (m) { return String(m.id) === String(id); })[0];
+  async function toggleApprove(button) {
+    const id = button.getAttribute('data-approve');
+    const next = button.getAttribute('data-next') === 'true';
+    const member = (state.adminMembers || []).find((m) => String(m.id) === String(id));
     if (!member) return;
-    var memberName = member.name || member.email || '이 회원';
-    if (!next && !window.confirm(memberName + ' 님의 승인을 취소할까요? 취소하면 다시 승인할 때까지 영상을 볼 수 없습니다.')) return;
+    const name = member.name || member.email || '이 회원';
+    if (!next && !window.confirm(name + ' 님의 승인을 취소할까요? 취소하면 다시 승인할 때까지 예약과 영상을 쓸 수 없습니다.')) return;
 
     button.disabled = true;
     button.textContent = '처리 중…';
-    state.sb.from('profiles').update({ approved: next }).eq('id', id).select('id,approved').then(function (res) {
-      button.disabled = false;
-      if (res.error) {
-        button.textContent = next ? '승인' : '승인 취소';
-        toast('변경하지 못했습니다. ' + res.error.message);
-        return;
-      }
+    try {
+      await query(state.sb.from('profiles').update({ approved: next }).eq('id', id).select('id,approved'));
       member.approved = next;
       renderMembers();
-      toast(next ? memberName + ' 님을 승인했습니다.' : memberName + ' 님의 승인을 취소했습니다.');
-    });
+      toast(next ? name + ' 님을 승인했습니다.' : name + ' 님의 승인을 취소했습니다.');
+    } catch (err) {
+      button.disabled = false;
+      button.textContent = next ? '승인' : '승인 취소';
+      toast('변경하지 못했습니다. ' + err.message);
+    }
   }
 
-  function renderAdminVideos() {
-    var list = $('#adminVideoList');
-    var empty = $('#adminVideoEmpty');
-    var videos = state.videos;
-    $('#videoCount').textContent = videos.length ? String(videos.length) : '';
+  /* ---- 수강권 편집 시트 ---- */
+  const PASS_DAYS = {
+    '60': { 1: 30, 5: 30, 10: 90, 20: 150 },
+    '120': { 1: 30, 5: 60, 10: 120, 20: 180 },
+    yoga: { 1: 30, 5: 30, 10: 90, 20: 150 },
+    free: { 1: 90, 5: 90, 10: 180, 20: 180 }
+  };
+  function defaultDays(program, total) {
+    const table = PASS_DAYS[program] || PASS_DAYS['60'];
+    return table[Number(total)] || table[5] || 30;
+  }
 
-    var chapterSet = [];
-    videos.forEach(function (v) {
-      var c = (v.chapter || '기타').trim();
-      if (chapterSet.indexOf(c) === -1) chapterSet.push(c);
+  function passEditorHtml(pass, memberId) {
+    const p = pass || {
+      id: '', program_type: '60', total_sessions: 5, used_sessions: 0,
+      started_on: (state.overview && state.overview.today) || toIso(new Date()),
+      expires_on: addDaysIso((state.overview && state.overview.today) || toIso(new Date()), 30),
+      active: true, note: ''
+    };
+    const isNew = !pass;
+    const started = p.started_on || toIso(new Date());
+    return '<form class="pass-edit" data-pass-form="' + (isNew ? 'new' : escapeHtml(p.id)) + '" data-member="' + escapeHtml(memberId) + '">' +
+      '<div class="pass-edit-head">' +
+        '<span class="pass-edit-title">' + (isNew ? '새 수강권' : '수강권') + '</span>' +
+        (isNew ? '' : '<span class="badge">' + escapeHtml(PROGRAM_LABEL[p.program_type] || p.program_type) + '</span>') +
+      '</div>' +
+      '<div class="pass-edit-grid">' +
+        '<label class="field"><span>프로그램</span><select name="program_type">' +
+          ['60', '120', 'yoga', 'free'].map((k) =>
+            '<option value="' + k + '"' + (p.program_type === k ? ' selected' : '') + '>' + escapeHtml(PROGRAM_LABEL[k]) + '</option>'
+          ).join('') +
+        '</select></label>' +
+        '<label class="field"><span>총 회차</span><input type="number" name="total_sessions" min="1" step="1" inputmode="numeric" value="' + escapeHtml(p.total_sessions) + '" /></label>' +
+        '<label class="field"><span>사용 회차</span><input type="number" name="used_sessions" min="0" step="1" inputmode="numeric" value="' + escapeHtml(p.used_sessions) + '" /></label>' +
+        '<label class="field"><span>시작일</span><input type="date" name="started_on" value="' + escapeHtml(started) + '" /></label>' +
+        '<label class="field"><span>만료일</span><input type="date" name="expires_on" value="' + escapeHtml(p.expires_on) + '" /></label>' +
+        '<label class="field"><span>메모</span><input type="text" name="note" maxlength="60" placeholder="예: 5회권" value="' + escapeHtml(p.note || '') + '" /></label>' +
+      '</div>' +
+      '<div class="pass-edit-foot">' +
+        '<label class="check-line"><input type="checkbox" name="active"' + (p.active ? ' checked' : '') + ' /> 사용 중</label>' +
+        '<button class="btn btn-primary btn-sm" type="submit">' + (isNew ? '추가하기' : '저장') + '</button>' +
+      '</div>' +
+      '<p class="form-msg" data-msg role="alert"></p>' +
+    '</form>';
+  }
+
+  function openPassSheet(memberId) {
+    const member = (state.adminMembers || []).find((m) => String(m.id) === String(memberId));
+    if (!member) return;
+    state.passCtx = memberId;
+    setMsg($('#passSheetMsg'), '');
+    $('#passSheetTitle').textContent = (member.name || member.email || '회원') + ' 님 수강권';
+    $('#passSheetBody').innerHTML =
+      '<p class="sheet-section-title">등록된 수강권</p>' +
+      (passesOf(memberId).length
+        ? passesOf(memberId).map((p) => passEditorHtml(p, memberId)).join('')
+        : '<p class="sheet-note sheet-note-quiet">등록된 수강권이 없습니다. 아래에서 추가해 주세요.</p>') +
+      '<p class="sheet-section-title">수강권 추가</p>' +
+      passEditorHtml(null, memberId);
+    openDialog($('#passSheet'));
+  }
+
+  async function submitPassForm(form) {
+    const memberId = form.getAttribute('data-member');
+    const passId = form.getAttribute('data-pass-form');
+    const msg = form.querySelector('[data-msg]');
+    const values = {
+      program_type: form.elements.program_type.value,
+      total_sessions: parseInt(form.elements.total_sessions.value, 10),
+      used_sessions: parseInt(form.elements.used_sessions.value, 10),
+      started_on: form.elements.started_on.value,
+      expires_on: form.elements.expires_on.value,
+      note: form.elements.note.value.trim(),
+      active: form.elements.active.checked
+    };
+
+    if (!values.total_sessions || values.total_sessions < 1) { setMsg(msg, '총 회차를 1 이상으로 넣어 주세요.'); return; }
+    if (isNaN(values.used_sessions) || values.used_sessions < 0) values.used_sessions = 0;
+    if (!values.expires_on) { setMsg(msg, '만료일을 넣어 주세요.'); return; }
+    if (!values.started_on) { setMsg(msg, '시작일을 넣어 주세요.'); return; }
+
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    setMsg(msg, '');
+    try {
+      const res = await rpc('admin_save_pass', {
+        p_pass_id: passId === 'new' ? null : passId,
+        p_user_id: memberId,
+        p_program_type: values.program_type,
+        p_total: values.total_sessions,
+        p_used: values.used_sessions,
+        p_started_on: values.started_on,
+        p_expires_on: values.expires_on,
+        p_active: values.active,
+        p_note: values.note || null
+      });
+      if (!res || !res.ok) {
+        setMsg(msg, (res && res.message) || '저장하지 못했습니다.');
+        return;
+      }
+      toast('수강권을 저장했습니다.');
+      await ensureAdminMembers(true);
+      renderMembers();
+      openPassSheet(memberId);
+      if (state.adminTab === 'schedule') loadAdminDay();
+    } catch (err) {
+      setMsg(msg, authErrorText(err));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  /* ---- 영상 관리 ---- */
+  function renderAdminVideos() {
+    const list = $('#adminVideoList');
+    const empty = $('#adminVideoEmpty');
+    if (!list) return;
+    const videos = state.videos;
+    const count = $('#videoCount');
+    if (count) count.textContent = videos.length ? String(videos.length) : '';
+
+    const chapters = [];
+    videos.forEach((v) => {
+      const c = (v.chapter || '기타').trim();
+      if (chapters.indexOf(c) === -1) chapters.push(c);
     });
-    $('#chapterOptions').innerHTML = chapterSet.map(function (c) {
-      return '<option value="' + escapeHtml(c) + '"></option>';
-    }).join('');
+    const opts = $('#chapterOptions');
+    if (opts) opts.innerHTML = chapters.map((c) => '<option value="' + escapeHtml(c) + '"></option>').join('');
 
     if (!videos.length) {
       list.innerHTML = '';
-      empty.hidden = false;
+      if (empty) empty.hidden = false;
       return;
     }
-    empty.hidden = true;
+    if (empty) empty.hidden = true;
 
-    list.innerHTML = videos.map(function (v) {
-      var info = parseVideoUrl(v.video_url);
-      var kind = info ? (info.kind === 'youtube' ? 'YouTube' : info.kind === 'vimeo' ? 'Vimeo' : '파일') : '확인 필요';
+    list.innerHTML = videos.map((v) => {
+      const info = parseVideoUrl(v.video_url);
+      const kind = info ? (info.kind === 'youtube' ? 'YouTube' : info.kind === 'vimeo' ? 'Vimeo' : '파일') : '확인 필요';
       return '<div class="admin-video-row" data-id="' + escapeHtml(v.id) + '">' +
           '<div>' +
             '<span class="video-title">' + escapeHtml(v.title || '') + '</span>' +
             '<div class="meta">' +
-              '<span>' + escapeHtml((v.chapter || '기타')) + '</span>' +
+              '<span>' + escapeHtml(v.chapter || '기타') + '</span>' +
               '<span>순서 ' + escapeHtml(v.sort_order == null ? 0 : v.sort_order) + '</span>' +
               '<span>' + kind + '</span>' +
             '</div>' +
@@ -716,7 +1681,8 @@
   }
 
   function resetVideoForm(keepOpen) {
-    var form = $('#videoForm');
+    const form = $('#videoForm');
+    if (!form) return;
     form.reset();
     form.elements.sort_order.value = '0';
     state.editingVideoId = null;
@@ -727,7 +1693,8 @@
   }
 
   function fillVideoForm(video) {
-    var form = $('#videoForm');
+    const form = $('#videoForm');
+    if (!form) return;
     state.editingVideoId = video.id;
     form.hidden = false;
     form.elements.chapter.value = video.chapter || '';
@@ -741,13 +1708,13 @@
     form.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
-  function submitVideoForm(form) {
-    var msg = form.querySelector('[data-msg]');
-    var chapter = form.elements.chapter.value.trim();
-    var title = form.elements.title.value.trim();
-    var description = form.elements.description.value.trim();
-    var url = form.elements.video_url.value.trim();
-    var sortOrder = parseInt(form.elements.sort_order.value, 10);
+  async function submitVideoForm(form) {
+    const msg = form.querySelector('[data-msg]');
+    const chapter = form.elements.chapter.value.trim();
+    const title = form.elements.title.value.trim();
+    const description = form.elements.description.value.trim();
+    const url = form.elements.video_url.value.trim();
+    let sortOrder = parseInt(form.elements.sort_order.value, 10);
 
     if (!chapter) { setMsg(msg, '챕터를 입력해 주세요.'); form.elements.chapter.focus(); return; }
     if (!title) { setMsg(msg, '제목을 입력해 주세요.'); form.elements.title.focus(); return; }
@@ -759,64 +1726,120 @@
     }
     if (isNaN(sortOrder)) sortOrder = 0;
 
-    var payload = {
-      chapter: chapter,
-      title: title,
-      description: description || null,
-      video_url: url,
-      sort_order: sortOrder
-    };
-
-    var btn = $('#videoSubmitBtn');
+    const payload = { chapter, title, description: description || null, video_url: url, sort_order: sortOrder };
+    const btn = $('#videoSubmitBtn');
     btn.disabled = true;
-    var editing = state.editingVideoId;
-    var request = editing
-      ? state.sb.from('videos').update(payload).eq('id', editing)
-      : state.sb.from('videos').insert(payload);
+    const editing = state.editingVideoId;
 
-    request.then(function (res) {
-      btn.disabled = false;
-      if (res.error) {
-        setMsg(msg, '저장하지 못했습니다. ' + res.error.message);
-        return;
+    try {
+      if (editing) {
+        await query(state.sb.from('videos').update(payload).eq('id', editing));
+      } else {
+        await query(state.sb.from('videos').insert(payload));
       }
-      setMsg(msg, '');
       toast(editing ? '영상을 수정했습니다.' : '영상을 추가했습니다.');
       resetVideoForm();
-      loadVideos();
+      await loadVideos();
       renderAdminVideos();
-    });
+    } catch (err) {
+      setMsg(msg, '저장하지 못했습니다. ' + err.message);
+    } finally {
+      btn.disabled = false;
+    }
   }
 
-  function deleteVideo(id) {
-    var video = state.videos.filter(function (v) { return String(v.id) === String(id); })[0];
-    var title = video ? video.title : '이 영상';
-    if (!window.confirm('"' + title + '" 영상을 삭제할까요?\n삭제하면 회원 화면에서도 사라집니다.')) return;
-    state.sb.from('videos').delete().eq('id', id).then(function (res) {
-      if (res.error) { toast('삭제하지 못했습니다. ' + res.error.message); return; }
-      state.videos = state.videos.filter(function (v) { return String(v.id) !== String(id); });
+  async function deleteVideo(id) {
+    const video = state.videos.find((v) => String(v.id) === String(id));
+    const title = video ? video.title : '이 영상';
+    const ok = await askConfirm({
+      eyebrow: '영상 삭제',
+      title: '영상을 삭제할까요?',
+      body: '「' + title + '」을(를) 삭제하면 회원 화면에서도 사라집니다.',
+      okText: '삭제',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await query(state.sb.from('videos').delete().eq('id', id));
+      state.videos = state.videos.filter((v) => String(v.id) !== String(id));
       if (state.editingVideoId === id) resetVideoForm();
       renderAdminVideos();
       renderChapterChips();
       renderVideos();
       toast('영상을 삭제했습니다.');
+    } catch (err) {
+      toast('삭제하지 못했습니다. ' + err.message);
+    }
+  }
+
+  /* ---------------------------------------------------------------- 확인 대화상자 */
+  let confirmResolve = null;
+
+  function askConfirm(opts) {
+    const dlg = $('#confirmSheet');
+    if (!dlg) return Promise.resolve(window.confirm(opts.title));
+    $('#confirmEyebrow').textContent = opts.eyebrow || '확인';
+    $('#confirmTitle').textContent = opts.title || '진행할까요?';
+    $('#confirmBody').textContent = opts.body || '';
+    const okBtn = $('#confirmOkBtn');
+    okBtn.textContent = opts.okText || '확인';
+    okBtn.className = 'btn ' + (opts.danger ? 'btn-danger' : 'btn-primary');
+    openDialog(dlg);
+    return new Promise((resolve) => { confirmResolve = resolve; });
+  }
+
+  function openDialog(dlg) {
+    if (!dlg) return;
+    if (dlg.open) return;
+    dlg.showModal();
+  }
+
+  function initConfirm() {
+    const dlg = $('#confirmSheet');
+    if (!dlg) return;
+    $('#confirmOkBtn').addEventListener('click', () => {
+      const resolve = confirmResolve;
+      confirmResolve = null;
+      dlg.close();
+      if (resolve) resolve(true);
+    });
+    dlg.addEventListener('close', () => {
+      const resolve = confirmResolve;
+      confirmResolve = null;
+      if (resolve) resolve(false);
+    });
+    dlg.addEventListener('click', (ev) => {
+      if (ev.target === dlg) dlg.close();
     });
   }
 
-  /* ---------------------------------------------------------------- 전체 렌더 */
-  function renderAll() {
-    renderAccount();
-    renderGuide();
-    renderAdmin();
+  function initSheets() {
+    ['bookSheet', 'cancelSheet', 'manualSheet', 'passSheet'].forEach((id) => {
+      const dlg = document.getElementById(id);
+      if (!dlg) return;
+      dlg.addEventListener('click', (ev) => {
+        if (ev.target === dlg) dlg.close();
+      });
+    });
+    document.addEventListener('click', (ev) => {
+      const btn = ev.target.closest ? ev.target.closest('[data-close-sheet]') : null;
+      if (!btn) return;
+      const dlg = btn.closest('dialog');
+      if (dlg) dlg.close();
+    });
+    const cancelBtn = $('#cancelConfirmBtn');
+    if (cancelBtn) cancelBtn.addEventListener('click', confirmCancel);
+    const manualBtn = $('#manualConfirmBtn');
+    if (manualBtn) manualBtn.addEventListener('click', confirmManualBook);
   }
 
   /* ---------------------------------------------------------------- 인증 폼 */
   function initAuthForms() {
-    $$('[data-auth-tab]').forEach(function (tab) {
-      tab.addEventListener('click', function () {
-        var target = tab.getAttribute('data-auth-tab');
-        $$('[data-auth-tab]').forEach(function (t) {
-          var active = t === tab;
+    $$('[data-auth-tab]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const target = tab.getAttribute('data-auth-tab');
+        $$('[data-auth-tab]').forEach((t) => {
+          const active = t === tab;
           t.classList.toggle('is-active', active);
           t.setAttribute('aria-selected', active ? 'true' : 'false');
         });
@@ -827,101 +1850,125 @@
       });
     });
 
-    $('#loginForm').addEventListener('submit', function (ev) {
-      ev.preventDefault();
-      var form = ev.currentTarget;
-      var msg = form.querySelector('[data-msg]');
-      var email = form.elements.email.value.trim();
-      var password = form.elements.password.value;
-      if (!email || !password) { setMsg(msg, '이메일과 비밀번호를 입력해 주세요.'); return; }
-      if (!state.sb) { setMsg(msg, '연결 설정을 먼저 확인해 주세요.'); return; }
+    const loginForm = $('#loginForm');
+    if (loginForm) {
+      loginForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const form = ev.currentTarget;
+        const msg = form.querySelector('[data-msg]');
+        const email = form.elements.email.value.trim();
+        const password = form.elements.password.value;
+        if (!email || !password) { setMsg(msg, '이메일과 비밀번호를 입력해 주세요.'); return; }
+        if (!state.sb) { setMsg(msg, '연결 설정을 먼저 확인해 주세요.'); return; }
 
-      var btn = form.querySelector('button[type="submit"]');
-      btn.disabled = true;
-      setMsg(msg, '');
-      state.sb.auth.signInWithPassword({ email: email, password: password }).then(function (res) {
-        btn.disabled = false;
-        if (res.error) {
-          var text = authErrorText(res.error);
-          setMsg(msg, text);
-          if (/이메일 인증/.test(text)) setMsg(msg, text + ' 메일이 오지 않으면 스팸함도 확인해 주세요.');
-          return;
-        }
-        form.reset();
-        toast('로그인했습니다.');
-        if (state.route === 'guide') renderGuide();
-      });
-    });
-
-    $('#signupForm').addEventListener('submit', function (ev) {
-      ev.preventDefault();
-      var form = ev.currentTarget;
-      var msg = form.querySelector('[data-msg]');
-      var name = form.elements.name.value.trim();
-      var email = form.elements.email.value.trim();
-      var password = form.elements.password.value;
-
-      if (!name) { setMsg(msg, '이름을 입력해 주세요.'); form.elements.name.focus(); return; }
-      if (!email) { setMsg(msg, '이메일을 입력해 주세요.'); form.elements.email.focus(); return; }
-      if (!password || password.length < 6) { setMsg(msg, '비밀번호는 6자 이상으로 정해 주세요.'); form.elements.password.focus(); return; }
-      if (!state.sb) { setMsg(msg, '연결 설정을 먼저 확인해 주세요.'); return; }
-
-      var btn = form.querySelector('button[type="submit"]');
-      btn.disabled = true;
-      setMsg(msg, '');
-      state.sb.auth.signUp({
-        email: email,
-        password: password,
-        options: { data: { name: name } }
-      }).then(function (res) {
-        btn.disabled = false;
-        if (res.error) { setMsg(msg, authErrorText(res.error)); return; }
-
-        var user = res.data && res.data.user;
-        if (user && Array.isArray(user.identities) && user.identities.length === 0) {
-          setMsg(msg, '이미 가입된 이메일입니다. 로그인해 주세요.');
-          return;
-        }
-        form.reset();
-        if (res.data && res.data.session) {
-          toast('가입이 완료되었습니다. 승인을 기다려 주세요.');
-          state.session = res.data.session;
-          state.user = res.data.user;
-          loadProfile();
-        } else {
-          setMsg(msg, '가입 신청이 접수되었습니다. 받은 메일의 인증 링크를 누른 뒤 로그인해 주세요.', true);
-          toast('가입 확인 메일을 보냈습니다.');
+        const btn = form.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        setMsg(msg, '');
+        try {
+          const res = await state.sb.auth.signInWithPassword({ email, password });
+          if (res.error) {
+            const text = authErrorText(res.error);
+            setMsg(msg, text);
+            return;
+          }
+          form.reset();
+          toast('로그인했습니다.');
+        } catch (err) {
+          setMsg(msg, authErrorText(err));
+        } finally {
+          btn.disabled = false;
         }
       });
-    });
+    }
 
-    document.addEventListener('click', function (ev) {
-      var btn = ev.target.closest ? ev.target.closest('[data-logout]') : null;
-      if (!btn) return;
-      if (!state.sb) return;
-      state.sb.auth.signOut().then(function () {
-        toast('로그아웃했습니다.');
-        if (state.route === 'admin') navigate('guide');
+    const signupForm = $('#signupForm');
+    if (signupForm) {
+      signupForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const form = ev.currentTarget;
+        const msg = form.querySelector('[data-msg]');
+        const name = form.elements.name.value.trim();
+        const email = form.elements.email.value.trim();
+        const password = form.elements.password.value;
+
+        if (!name) { setMsg(msg, '이름을 입력해 주세요.'); form.elements.name.focus(); return; }
+        if (!email) { setMsg(msg, '이메일을 입력해 주세요.'); form.elements.email.focus(); return; }
+        if (!password || password.length < 6) { setMsg(msg, '비밀번호는 6자 이상으로 정해 주세요.'); form.elements.password.focus(); return; }
+        if (!state.sb) { setMsg(msg, '연결 설정을 먼저 확인해 주세요.'); return; }
+
+        const btn = form.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        setMsg(msg, '');
+        try {
+          const res = await state.sb.auth.signUp({
+            email, password, options: { data: { name } }
+          });
+          if (res.error) { setMsg(msg, authErrorText(res.error)); return; }
+
+          const user = res.data && res.data.user;
+          if (user && Array.isArray(user.identities) && user.identities.length === 0) {
+            setMsg(msg, '이미 가입된 이메일입니다. 로그인해 주세요.');
+            return;
+          }
+          form.reset();
+          if (res.data && res.data.session) {
+            toast('가입이 완료되었습니다. 승인을 기다려 주세요.');
+            state.session = res.data.session;
+            state.user = res.data.user;
+            loadProfile();
+          } else {
+            setMsg(msg, '가입 신청이 접수되었습니다. 받은 메일의 인증 링크를 누른 뒤 로그인해 주세요.', true);
+            toast('가입 확인 메일을 보냈습니다.');
+          }
+        } catch (err) {
+          setMsg(msg, authErrorText(err));
+        } finally {
+          btn.disabled = false;
+        }
       });
-    });
+    }
 
-    var refresh = $('#refreshProfileBtn');
+    const refresh = $('#refreshProfileBtn');
     if (refresh) {
-      refresh.addEventListener('click', function () {
-        if (!state.user) { renderGuide(); return; }
+      refresh.addEventListener('click', () => {
+        if (!state.user) { renderLogin(); return; }
         toast('승인 상태를 다시 확인합니다.');
         loadProfile();
       });
     }
   }
 
-  /* ---------------------------------------------------------------- 이벤트 연결 */
+  /* ---------------------------------------------------------------- 이벤트 */
   function initEvents() {
-    document.addEventListener('click', function (ev) {
-      var t = ev.target;
+    document.addEventListener('click', (ev) => {
+      const t = ev.target;
       if (!t || !t.closest) return;
 
-      var chip = t.closest('[data-chapter]');
+      const logout = t.closest('[data-logout]');
+      if (logout) {
+        if (!state.sb) return;
+        state.sb.auth.signOut().then(() => {
+          toast('로그아웃했습니다.');
+          if (state.route === 'admin' || state.route === 'my') go('home');
+        });
+        return;
+      }
+
+      const refreshProfile = t.closest('[data-refresh-profile]');
+      if (refreshProfile) { loadProfile(); return; }
+
+      const retryMy = t.closest('[data-retry-my]');
+      if (retryMy) {
+        state.myError = '';
+        state.myTried = true;
+        loadMyData();
+        return;
+      }
+
+      const seg = t.closest('[data-admin-tab]');
+      if (seg) { switchAdminTab(seg.getAttribute('data-admin-tab')); return; }
+
+      const chip = t.closest('[data-chapter]');
       if (chip) {
         state.activeChapter = chip.getAttribute('data-chapter');
         renderChapterChips();
@@ -929,43 +1976,97 @@
         return;
       }
 
-      var head = t.closest('.video-head');
-      if (head) {
-        toggleVideoCard(head.closest('.video-card'));
+      const head = t.closest('.video-head');
+      if (head) { toggleVideoCard(head.closest('.video-card')); return; }
+
+      const dateChip = t.closest('[data-date]');
+      if (dateChip) {
+        state.selDate = dateChip.getAttribute('data-date');
+        renderDateStrip();
+        renderSlots();
         return;
       }
 
-      var seg = t.closest('[data-admin-tab]');
-      if (seg) { switchAdminTab(seg.getAttribute('data-admin-tab')); return; }
+      const bookBtn = t.closest('[data-book-hour][data-book-program]');
+      if (bookBtn) {
+        if (bookBtn.disabled) return;
+        bookSlot(bookBtn.getAttribute('data-book-program'), bookBtn.getAttribute('data-book-hour'));
+        return;
+      }
 
-      var approve = t.closest('[data-approve]');
+      const bookOpen = t.closest('[data-book-hour]');
+      if (bookOpen) {
+        const slot = slotsFor(state.selDate).find((s) => Number(s.start_hour) === Number(bookOpen.getAttribute('data-book-hour')));
+        if (slot) openBookSheet(slot);
+        return;
+      }
+
+      const cancelRes = t.closest('[data-cancel-res]');
+      if (cancelRes) { openCancelSheet(cancelRes.getAttribute('data-cancel-res')); return; }
+
+      const approve = t.closest('[data-approve]');
       if (approve) { toggleApprove(approve); return; }
 
-      var edit = t.closest('[data-edit]');
+      const memberPass = t.closest('[data-member-pass]');
+      if (memberPass) { openPassSheet(memberPass.getAttribute('data-member-pass')); return; }
+
+      const manual = t.closest('[data-manual-hour]');
+      if (manual) { openManualSheet(manual.getAttribute('data-manual-hour')); return; }
+
+      const status = t.closest('[data-status][data-res]');
+      if (status) {
+        setReservationStatus(status.getAttribute('data-res'), status.getAttribute('data-status'));
+        return;
+      }
+
+      const edit = t.closest('[data-edit]');
       if (edit) {
-        var vid = state.videos.filter(function (v) { return String(v.id) === edit.getAttribute('data-edit'); })[0];
+        const vid = state.videos.find((v) => String(v.id) === String(edit.getAttribute('data-edit')));
         if (vid) fillVideoForm(vid);
         return;
       }
 
-      var del = t.closest('[data-delete]');
+      const del = t.closest('[data-delete]');
       if (del) { deleteVideo(del.getAttribute('data-delete')); return; }
+
+      const prev = t.closest('#adminPrevDay');
+      if (prev) { shiftAdminDay(-1); return; }
+      const next = t.closest('#adminNextDay');
+      if (next) { shiftAdminDay(1); return; }
+      const todayBtn = t.closest('#adminTodayBtn');
+      if (todayBtn) {
+        state.adminDate = (state.overview && state.overview.today) || toIso(new Date());
+        const input = $('#adminDate');
+        if (input) input.value = state.adminDate;
+        loadAdminDay();
+        return;
+      }
     });
 
-    var videoForm = $('#videoForm');
-    if (videoForm) {
-      videoForm.addEventListener('submit', function (ev) {
-        ev.preventDefault();
-        submitVideoForm(ev.currentTarget);
-      });
-    }
-    var cancel = $('#videoCancelBtn');
-    if (cancel) cancel.addEventListener('click', function () { resetVideoForm(false); });
+    document.addEventListener('change', (ev) => {
+      const form = ev.target.closest ? ev.target.closest('.pass-edit') : null;
+      if (!form) return;
+      const name = ev.target.name;
+      if (name !== 'program_type' && name !== 'total_sessions' && name !== 'started_on') return;
+      const program = form.elements.program_type.value;
+      const total = parseInt(form.elements.total_sessions.value, 10) || 5;
+      const started = form.elements.started_on.value || toIso(new Date());
+      form.elements.expires_on.value = addDaysIso(started, defaultDays(program, total));
+    });
 
-    var showForm = $('#showVideoFormBtn');
+    document.addEventListener('submit', (ev) => {
+      const form = ev.target;
+      if (form.id === 'videoForm') { ev.preventDefault(); submitVideoForm(form); return; }
+      if (form.matches && form.matches('.pass-edit')) { ev.preventDefault(); submitPassForm(form); return; }
+    });
+
+    const videoCancel = $('#videoCancelBtn');
+    if (videoCancel) videoCancel.addEventListener('click', () => resetVideoForm(false));
+
+    const showForm = $('#showVideoFormBtn');
     if (showForm) {
-      showForm.addEventListener('click', function () {
-        var form = $('#videoForm');
+      showForm.addEventListener('click', () => {
+        const form = $('#videoForm');
         resetVideoForm(true);
         form.hidden = false;
         form.elements.chapter.focus();
@@ -973,21 +2074,55 @@
       });
     }
 
-    var refreshMembers = $('#refreshMembersBtn');
-    if (refreshMembers) {
-      refreshMembers.addEventListener('click', function () { loadMembers(true); });
+    const refreshMembers = $('#refreshMembersBtn');
+    if (refreshMembers) refreshMembers.addEventListener('click', () => loadAdminMembers(true));
+
+    const dateInput = $('#adminDate');
+    if (dateInput) {
+      dateInput.addEventListener('change', () => {
+        const v = dateInput.value;
+        if (!v) return;
+        state.adminDate = v;
+        loadAdminDay();
+      });
     }
   }
 
+  function shiftAdminDay(delta) {
+    if (!state.adminDate) state.adminDate = toIso(new Date());
+    state.adminDate = addDaysIso(state.adminDate, delta);
+    const input = $('#adminDate');
+    if (input) input.value = state.adminDate;
+    loadAdminDay();
+  }
+
   /* ---------------------------------------------------------------- 시작 */
+  function renderAll() {
+    renderAccount();
+    if (state.route === 'login') renderLogin();
+    if (state.route === 'my') renderMy();
+    if (state.route === 'guide') renderGuide();
+    if (state.route === 'admin') renderAdmin();
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'https:') return;
+    navigator.serviceWorker.register('sw.js').catch(() => { /* 설치만 안 되고 사이트는 정상 */ });
+  }
+
   function start() {
+    initTheme();
     initSiteCopy();
     initContactGuard();
-    initSupabase();
+    initConfirm();
+    initSheets();
     initAuthForms();
     initEvents();
+    initSupabase();
     initRouter();
     renderAll();
+    registerServiceWorker();
   }
 
   if (document.readyState === 'loading') {

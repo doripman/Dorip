@@ -1,80 +1,42 @@
-# 도립 물구나무 훈련소 — 웹사이트
+# 도립 물구나무 훈련소 — 웹사이트 · 회원 예약 앱
 
 정적 사이트입니다. 빌드 과정이 없고, 파일을 그대로 올리면 GitHub Pages에서 바로 열립니다.
-회원 로그인·승인·영상 목록만 Supabase를 씁니다.
+Supabase로 로그인 · 회원 승인 · **수강권 · 수업 예약** · 가이드북 영상을 관리합니다.
+
+주소: https://doripman.github.io/Dorip/
 
 ## 파일 구성
 
 | 파일 | 역할 |
 | --- | --- |
-| `index.html` | 화면 뼈대 (소개 / 회원 가이드북 / 관리자) |
-| `styles.css` | 디자인 (모바일 우선, 다크 차콜 + 앰버) |
-| `app.js` | 로그인·승인 확인·영상 재생·관리자 기능 |
+| `index.html` | 화면 뼈대 (소개 / 로그인 / 내 예약 / 가이드북 / 관리자) |
+| `styles.css` | 디자인 (모바일 우선, 라이트·다크 지원, 앰버 포인트) |
+| `app.js` | 로그인 · 예약 · 수강권 · 관리자 기능 |
 | `config.js` | **사람이 고치는 유일한 파일.** Supabase 키, 주소, 문의 링크 |
-| `supabase-setup.sql` | Supabase에서 한 번 실행하는 DB 설정 (표·보안 규칙) |
+| `supabase-setup.sql` | Supabase에서 한 번 실행하는 DB 설정 (표·보안 규칙·예약 규칙) |
+| `manifest.webmanifest` · `sw.js` · `icons/` | 홈 화면에 앱처럼 설치하기(PWA) |
 | `README.md` | 이 문서 |
 
 ## 1. Supabase 준비 (한 번만)
 
 1. https://supabase.com → `Continue with GitHub` 로 가입
 2. `New project` → 이름 `dolib-studio`, Region **Northeast Asia (Seoul)**
-3. 좌측 메뉴 **SQL Editor** → `supabase-setup.sql` 내용 전체를 붙여넣고 **Run**
+3. 좌측 메뉴 **SQL Editor** → `supabase-setup.sql` **전체**를 붙여넣고 **Run**
+   - 여러 번 실행해도 안전합니다. 이미 있는 표는 그대로 두고 함수·보안 규칙만 새로 만듭니다.
+   - **이미 예전 버전을 실행한 프로젝트라면, 이번에 다시 한 번 실행해야** 예약 기능(표·함수)이 생깁니다.
 4. 좌측 **Project Settings → API** 에서 두 값을 복사
    - `Project URL` → `config.js` 의 `SUPABASE_URL`
-   - `anon public` 키 → `config.js` 의 `SUPABASE_ANON_KEY`
-5. **Authentication → Providers → Email** 에서
+   - `anon public`(또는 `publishable`) 키 → `config.js` 의 `SUPABASE_ANON_KEY`
+5. **Authentication → Providers → Email**
    - 회원가입을 간단히 하려면 `Confirm email` 을 **끄는 것을 권장**합니다.
-     (켜 두면 가입 확인 메일의 링크를 눌러야 로그인됩니다.)
-   - **Authentication → URL Configuration → Site URL** 에 배포 주소를 넣습니다.
-     예: `https://doripman.github.io/dolib-studio/`
+   - **Authentication → URL Configuration → Site URL** 에 `https://doripman.github.io/Dorip/` 를 넣습니다.
 
-> `anon public` 키는 공개되어도 되는 키입니다. 실제 보호는 `supabase-setup.sql` 의 RLS가 합니다.
-> **`service_role` 키는 절대 `config.js` 에 넣지 마세요.** 그 키는 모든 보안 규칙을 통과합니다.
+> `anon public` 키는 공개되어도 되는 키입니다. 실제 보호는 `supabase-setup.sql` 의 RLS(행 수준 보안)가 합니다.
+> **`service_role` 키는 절대 `config.js` 에 넣지 마세요.**
 
-## 2. config.js 채우기
+## 2. 관리자(도립맨님) 계정 만들기
 
-```js
-SUPABASE_URL: 'https://abcdefghijk.supabase.co',
-SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6...',
-```
-
-같은 파일에서 주소·문의 링크도 바꿀 수 있습니다.
-
-```js
-links: {
-  instagram: 'https://www.instagram.com/...',
-  kakao: 'https://pf.kakao.com/_...',
-  naverPlace: 'https://naver.me/...',
-  booking: ''
-}
-```
-
-빈 칸으로 두면 그 버튼은 "아직 연결되지 않은 링크입니다" 안내만 띄웁니다. (사이트는 정상 동작)
-
-## 3. GitHub Pages 배포
-
-`index.html` 이 저장소 **최상위**에 있어야 합니다.
-
-```bash
-# 저장소를 새로 만들 경우
-git init
-git add index.html styles.css app.js config.js supabase-setup.sql README.md .nojekyll
-git commit -m "도립 물구나무 훈련소 웹사이트"
-git branch -M main
-git remote add origin https://github.com/doripman/dolib-studio.git
-git push -u origin main
-```
-
-그다음 GitHub 저장소 → **Settings → Pages**
-- Source: `Deploy from a branch`
-- Branch: `main` / `/ (root)` → **Save**
-
-1~2분 뒤 `https://doripman.github.io/dolib-studio/` 에서 열립니다.
-(저장소가 Public 이어야 무료 Pages가 켜집니다.)
-
-## 4. 관리자(도립맨님) 계정 만들기
-
-1. 배포된 사이트 → `회원 가이드북` → `회원가입` 으로 본인 이메일 가입
+1. 배포된 사이트 → `로그인` → `회원가입` 으로 본인 이메일 가입
 2. Supabase **SQL Editor** 에서 아래 한 줄 실행 (이메일만 본인 것으로)
 
 ```sql
@@ -84,23 +46,76 @@ update public.profiles
  where email = 'jasonasa3172@gmail.com';
 ```
 
-3. 사이트에서 다시 로그인하면 상단·하단에 **관리자** 탭이 생깁니다.
+3. 다시 로그인하면 상단·하단에 **관리자** 탭이 생깁니다.
 
-## 5. 운영 — 영상 올리기
+## 3. 회원이 쓰는 화면
 
-1. 유튜브에 영상을 **일부 공개(Unlisted)** 로 올립니다. (검색에는 안 뜨고 링크로만 재생)
-2. 사이트 → 관리자 → **영상 관리** → 오른쪽 위 `영상 추가` → 챕터·제목·설명·주소 입력 → `추가하기`
+- **내 예약**: 수강권(프로그램·총 회차·사용/남은 회차·만료일), 2주 안의 날짜별 예약, 다가오는 예약, 훈련 기록
+- **가이드북**: 승인된 회원만 챕터별 영상 열람
+- 예약은 **오늘부터 14일(2주)** 안의 날짜만, **수업 2시간 전까지** 취소할 수 있습니다.
+- 정원이 찼는지·누가 예약했는지는 회원 화면에 **보이지 않습니다**. (DB 함수가 개수·이름을 돌려주지 않습니다)
+
+## 4. 관리자 화면
+
+- **예약 현황**: 날짜를 골라 타임별 `5 / 7명` 인원과 예약자 명단 확인, `출석` · `노쇼(차감)` · `취소(복구)` · `+ 예약`(대신 예약)
+- **회원·수강권**: 가입 승인/취소, 회원별 수강권 추가·수정(프로그램·총 회차·사용 회차·시작일·만료일·정지)
+- **영상**: 가이드북 영상 추가·수정·삭제 (기존과 동일)
+
+### 예약 규칙 (DB에서 강제)
+
+| 규칙 | 내용 |
+| --- | --- |
+| 정원 | `60분`·`120분`은 **한 시간 기준 7명**을 함께 씁니다 |
+| 120분 | 120분 수업은 **두 시간이 연속으로 열려 있고, 두 시간 모두 자리가 있어야** 예약됩니다 |
+| 도립 요가 | 정원 10명, 요가 수강권만 예약 가능 |
+| 자율 훈련 | 정원 7명, 자율 훈련 수강권만 예약 가능 |
+| 예약 기간 | 회원은 오늘부터 14일 안 (관리자는 그 이후 날짜도 대신 예약 가능) |
+| 취소 | 수업 2시간 전까지. 취소해도 회차는 차감되지 않습니다 |
+| 노쇼 | 관리자가 `노쇼`로 표시하면 **회차 1회 차감**, 회원 기록에 `노쇼 차감`으로 표시 |
+| 회차 | 수강권 남은 회차 = 총 회차 − 사용(출석·노쇼) − 예약된 회차 |
+
+## 5. 시간표 바꾸기
+
+시간표는 `supabase-setup.sql` 안에 있습니다. **날짜에 따라 자동으로** 그 날의 시간표를 씁니다.
+
+- `2026-12-01` 버전 = 2026년 12월 표 (월~토, 10:00~13:00 · 17:00~22:00)
+- `2027-01-01` 버전 = 2027년 1월~ 표 (목 휴무, 09:00 시작)
+
+바꾸는 방법: SQL Editor에서 아래 형식으로 넣으면 그 날짜부터 새 표가 적용됩니다.
+
+```sql
+-- 2027년 3월부터 새 시간표 (예시)
+insert into public.schedule_versions (effective_from, label)
+values ('2027-03-01', '2027년 3월~')
+on conflict (effective_from) do update set label = excluded.label;
+
+-- 요일(0=일 1=월 … 6=토), 시작 시각, 칸 종류('hb'=60·120분 / 'yoga'=도립 요가 / 'free'=자율 훈련)
+insert into public.schedule_slots (version_id, weekday, start_hour, slot_kind)
+select v.id, d.dow, d.hour, d.kind
+  from public.schedule_versions v
+  cross join (values
+    (1, 19, 'hb'), (1, 20, 'hb'), (1, 21, 'hb')
+  ) as d(dow, hour, kind)
+ where v.effective_from = '2027-03-01'
+on conflict (version_id, weekday, start_hour) do update set slot_kind = excluded.slot_kind;
+```
+
+정원은 `public.slot_kinds` 의 `capacity` 값입니다(기본 7 / 10 / 7). 바꾸고 싶으면 그 표의 숫자만 고치면 됩니다.
+
+## 6. 홈 화면에 앱처럼 설치
+
+- **iPhone(사파리)**: 공유 → `홈 화면에 추가`
+- **안드로이드(크롬)**: 오른쪽 위 ⋮ → `앱 설치` / `홈 화면에 추가`
+
+## 7. 운영 — 영상 올리기
+
+1. 유튜브에 영상을 **일부 공개(Unlisted)** 로 올립니다.
+2. 사이트 → 관리자 → **영상** → `영상 추가` → 챕터·제목·설명·주소 입력 → `추가하기`
 3. 주소는 아래 형식을 모두 알아서 처리합니다.
-   - `https://youtu.be/영상ID`
-   - `https://www.youtube.com/watch?v=영상ID&t=90`
-   - `https://www.youtube.com/shorts/영상ID`
-   - `https://vimeo.com/123456789`
-   - `https://.../video.mp4`
+   - `https://youtu.be/영상ID` · `https://www.youtube.com/watch?v=영상ID&t=90` · `https://www.youtube.com/shorts/영상ID`
+   - `https://vimeo.com/123456789` · `https://.../video.mp4`
 
-회원은 `회원 승인` 탭에서 한 번 누르면 승인, 다시 누르면 승인 취소됩니다.
-관리자 본인 계정은 실수로 잠그지 않도록 버튼 대신 `관리자 계정` 표시만 나갑니다.
-
-## 6. 자주 고치는 곳
+## 8. 자주 고치는 곳
 
 | 바꾸고 싶은 것 | 위치 |
 | --- | --- |
@@ -109,9 +124,12 @@ update public.profiles
 | 주소·지도 검색어 | `config.js` 의 `studio` |
 | 문의 버튼 링크 | `config.js` 의 `links` |
 | 승인 대기 안내 문구 | `config.js` 의 `ui` |
+| 시간표·정원 | `supabase-setup.sql` (위 5번) |
 
-## 7. 참고
+## 9. 참고
 
-- 영상의 화면 녹화·링크 복사까지 완전히 막는 것은 유료 DRM 영역입니다.
-  이 사이트는 **승인된 회원만 목록을 볼 수 있게** 하는 수준까지 보호합니다.
 - 회원 비밀번호는 Supabase가 암호화해 보관하며, 사이트에는 저장되지 않습니다.
+- 예약 확정·수업 전 알림은 카카오톡 알림톡이 아니라 사이트 안에서 확인하는 방식입니다.
+  (카카오 알림톡을 붙이려면 별도 발송 서비스가 필요합니다.)
+- 영상의 화면 녹화·링크 복사를 완전히 막는 것은 유료 DRM 영역입니다.
+  이 사이트는 **승인된 회원만 목록을 볼 수 있게** 하는 수준까지 보호합니다.

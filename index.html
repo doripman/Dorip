@@ -4,16 +4,26 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>도립 물구나무 훈련소 | 핸드밸런싱 · 물구나무 전문</title>
-<meta name="description" content="서울 영등포 도립 물구나무 훈련소. 물리치료사 출신 핸드밸런서 도립맨이 해부학 기반으로 지도하는 핸드밸런싱·물구나무 소수 순환 코칭. 수강권 안내와 회원 전용 가이드북." />
-<meta name="theme-color" content="#0e1012" />
+<meta name="description" content="서울 영등포 도립 물구나무 훈련소. 물리치료사 출신 핸드밸런서 도립맨이 해부학 기반으로 지도하는 핸드밸런싱·물구나무 소수 순환 코칭. 수강권 안내와 회원 예약." />
+
+<meta name="theme-color" content="#0e1012" media="(prefers-color-scheme: dark)" />
+<meta name="theme-color" content="#f7f4ef" media="(prefers-color-scheme: light)" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="도립" />
+<meta name="format-detection" content="telephone=no" />
+
 <meta property="og:title" content="도립 물구나무 훈련소" />
 <meta property="og:description" content="해부학 기반 핸드밸런싱 · 물구나무 코칭. 서울 영등포." />
 <meta property="og:type" content="website" />
 
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
 <link rel="stylesheet" href="styles.css" />
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%230e1012'/><text x='50' y='68' font-size='52' text-anchor='middle' fill='%23f2a33c' font-family='sans-serif' font-weight='700'>도</text></svg>" />
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -27,18 +37,23 @@
 
     <nav class="tabs" id="mainTabs" aria-label="주요 메뉴">
       <a class="tab is-active" href="#/" data-tab="home">소개</a>
-      <a class="tab" href="#/guide" data-tab="guide">회원 가이드북</a>
+      <a class="tab" href="#/my" data-tab="my">내 예약</a>
+      <a class="tab" href="#/guide" data-tab="guide">가이드북</a>
       <a class="tab" href="#/admin" data-tab="admin" id="adminTab" hidden>관리자</a>
     </nav>
 
     <div class="account" id="accountBox" aria-live="polite"></div>
+    <button class="theme-toggle" type="button" id="themeToggle" aria-label="화면 밝기 바꾸기" title="화면 밝기 바꾸기">
+      <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.4M12 19v2.4M2.6 12H5M19 12h2.4M5.4 5.4l1.7 1.7M16.9 16.9l1.7 1.7M18.6 5.4l-1.7 1.7M7.1 16.9l-1.7 1.7"/></svg>
+      <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.5 8.5 0 1 0 10.4 10.4z"/></svg>
+    </button>
   </div>
 </header>
 
 <div class="notice" id="configNotice" hidden>
   <div class="wrap notice-inner">
     <strong>설정 필요</strong>
-    <span><code>config.js</code>의 <code>SUPABASE_URL</code>과 <code>SUPABASE_ANON_KEY</code>를 채우면 회원 로그인과 가이드북 영상이 켜집니다. 지금은 소개 페이지만 동작합니다.</span>
+    <span><code>config.js</code>의 <code>SUPABASE_URL</code>과 <code>SUPABASE_ANON_KEY</code>를 채우면 회원 로그인과 예약이 켜집니다. 지금은 소개 페이지만 동작합니다.</span>
   </div>
 </div>
 
@@ -59,7 +74,7 @@
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#pricing">수강권 보기</a>
-          <a class="btn btn-ghost js-contact" href="#" data-contact="instagram">예약 · 문의</a>
+          <a class="btn btn-ghost" href="#/my">수업 예약</a>
         </div>
         <dl class="hero-facts">
           <div><dt>코칭</dt><dd>해부학 기반 진단</dd></div>
@@ -236,25 +251,24 @@
       <div class="cta-band">
         <div>
           <h2>회원이신가요?</h2>
-          <p>도립맨님이 승인한 회원은 가이드북에서 챕터별 훈련 영상을 다시 볼 수 있습니다.</p>
+          <p>수강권을 확인하고 2주 안의 수업을 예약할 수 있습니다. 승인된 회원은 가이드북 영상도 볼 수 있습니다.</p>
         </div>
-        <a class="btn btn-primary" href="#/guide">회원 가이드북 가기</a>
+        <a class="btn btn-primary" href="#/my">내 예약 가기</a>
       </div>
     </section>
   </section>
 
   <!-- ============================================================
-       회원 가이드북
+       로그인 / 회원가입
        ============================================================ -->
-  <section class="view" id="view-guide" hidden>
+  <section class="view" id="view-login" hidden>
     <div class="wrap">
       <header class="view-head">
-        <p class="eyebrow">Members only</p>
-        <h2>회원 가이드북</h2>
-        <p class="lede">도립맨님이 승인한 회원만 영상을 볼 수 있습니다. 승인 후 챕터별 훈련 영상을 반복해서 보세요.</p>
+        <p class="eyebrow">Members</p>
+        <h2>로그인</h2>
+        <p class="lede">도립맨님이 승인한 회원은 수강권 확인·수업 예약·가이드북 영상을 이용할 수 있습니다.</p>
       </header>
 
-      <!-- 로그인 · 회원가입 -->
       <div class="panel auth-panel" id="authPanel">
         <div class="auth-switch" role="tablist" aria-label="로그인 또는 회원가입">
           <button class="auth-tab is-active" type="button" role="tab" aria-selected="true" data-auth-tab="login">로그인</button>
@@ -289,36 +303,117 @@
           </label>
           <button class="btn btn-primary btn-block" type="submit">가입 신청</button>
           <p class="form-msg" data-msg role="alert"></p>
-          <p class="fineprint">가입 후 도립맨님이 확인해 승인하면 영상이 열립니다. 승인 전에는 영상 목록이 보이지 않습니다.</p>
+          <p class="fineprint">가입 후 도립맨님이 확인해 승인하면 예약과 영상이 열립니다. 승인 전에는 수강권 화면이 잠겨 있습니다.</p>
         </form>
       </div>
 
-      <!-- 승인 대기 -->
-      <div class="panel state-panel" id="pendingPanel" hidden>
+      <div class="panel state-panel" id="loginStatePanel" hidden>
         <div class="state-icon" aria-hidden="true">⏳</div>
-        <h3 id="pendingTitle">승인 대기 중</h3>
-        <p id="pendingBody">가입 신청이 접수되었습니다. 도립맨님이 확인 후 승인하면 회원 가이드북 영상을 볼 수 있습니다.</p>
-        <p class="state-user" id="pendingUser"></p>
+        <h3 id="loginStateTitle">승인 대기 중</h3>
+        <p id="loginStateBody">가입 신청이 접수되었습니다. 도립맨님이 확인 후 승인하면 수업을 예약할 수 있습니다.</p>
+        <p class="state-user" id="loginStateUser"></p>
         <div class="state-actions">
-          <button class="btn btn-ghost" type="button" id="refreshProfileBtn">승인 상태 새로고침</button>
+          <button class="btn btn-ghost" type="button" id="refreshProfileBtn">확인 다시 하기</button>
           <button class="btn btn-quiet" type="button" data-logout>로그아웃</button>
         </div>
       </div>
 
-      <!-- 프로필 불러오는 중 -->
-      <div class="panel state-panel" id="loadingPanel" hidden>
+      <div class="panel state-panel" id="loginLoadingPanel" hidden>
         <div class="spinner" aria-hidden="true"></div>
         <p>회원 정보를 확인하고 있습니다…</p>
       </div>
 
-      <!-- 설정 오류 -->
-      <div class="panel state-panel" id="setupPanel" hidden>
+      <div class="panel state-panel" id="loginSetupPanel" hidden>
         <div class="state-icon" aria-hidden="true">⚙️</div>
         <h3>연결 설정이 필요합니다</h3>
-        <p id="setupBody">Supabase 연결 정보가 아직 입력되지 않았습니다.</p>
+        <p id="loginSetupBody">Supabase 연결 정보가 아직 입력되지 않았습니다.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       내 예약 · 수강권
+       ============================================================ -->
+  <section class="view" id="view-my" hidden>
+    <div class="wrap">
+      <div class="panel state-panel" id="myGate" hidden>
+        <div class="state-icon" aria-hidden="true">🔑</div>
+        <h3 id="myGateTitle">로그인이 필요합니다</h3>
+        <p id="myGateBody">로그인하면 내 수강권과 남은 회차를 확인하고 2주 안의 수업을 예약할 수 있습니다.</p>
+        <div class="state-actions" id="myGateActions">
+          <a class="btn btn-primary" href="#/login">로그인</a>
+        </div>
       </div>
 
-      <!-- 영상 목록 -->
+      <div id="myBody" hidden>
+        <header class="my-head">
+          <div>
+            <p class="eyebrow">My studio</p>
+            <h2 id="myHello">내 예약</h2>
+            <p class="my-sub" id="mySub"></p>
+          </div>
+          <button class="btn btn-quiet btn-sm" type="button" data-logout>로그아웃</button>
+        </header>
+
+        <section class="my-block" id="passBlock">
+          <div class="block-head">
+            <h3>수강권</h3>
+            <span class="block-note" id="passNote"></span>
+          </div>
+          <div class="pass-grid" id="passGrid"></div>
+          <p class="empty" id="passEmpty" hidden>등록된 수강권이 없습니다. 도립맨님께 수강권을 등록해 달라고 말씀해 주세요.</p>
+        </section>
+
+        <section class="my-block">
+          <div class="block-head">
+            <h3>예약하기</h3>
+            <span class="block-note">오늘부터 2주</span>
+          </div>
+          <div class="date-strip" id="dateStrip" role="tablist" aria-label="예약 날짜"></div>
+          <div class="slot-list" id="slotList"></div>
+          <p class="empty" id="slotEmpty" hidden>이 날은 수업이 없습니다.</p>
+        </section>
+
+        <section class="my-block">
+          <div class="block-head">
+            <h3>다가오는 예약</h3>
+            <span class="block-note" id="upcomingNote"></span>
+          </div>
+          <div class="booking-list" id="upcomingList"></div>
+          <p class="empty" id="upcomingEmpty" hidden>예약한 수업이 없습니다. 위에서 날짜와 시간을 골라 예약해 주세요.</p>
+        </section>
+
+        <section class="my-block">
+          <div class="block-head">
+            <h3>훈련 기록</h3>
+          </div>
+          <div class="booking-list" id="historyList"></div>
+          <p class="empty" id="historyEmpty" hidden>아직 수업 기록이 없습니다.</p>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       가이드북
+       ============================================================ -->
+  <section class="view" id="view-guide" hidden>
+    <div class="wrap">
+      <header class="view-head">
+        <p class="eyebrow">Members only</p>
+        <h2>회원 가이드북</h2>
+        <p class="lede" id="guideIntro">도립맨님이 승인한 회원만 영상을 볼 수 있습니다. 승인 후 챕터별 훈련 영상을 반복해서 보세요.</p>
+      </header>
+
+      <div class="panel state-panel" id="guideGate" hidden>
+        <div class="state-icon" aria-hidden="true">📖</div>
+        <h3 id="guideGateTitle">로그인이 필요합니다</h3>
+        <p id="guideGateBody">로그인하면 챕터별 훈련 영상을 볼 수 있습니다.</p>
+        <div class="state-actions">
+          <a class="btn btn-primary" href="#/login">로그인</a>
+        </div>
+      </div>
+
       <div class="guide-body" id="videosPanel" hidden>
         <div class="guide-toolbar">
           <p class="guide-hello" id="guideHello"></p>
@@ -339,22 +434,42 @@
       <header class="view-head">
         <p class="eyebrow">Admin</p>
         <h2>관리자</h2>
-        <p class="lede">회원 승인과 영상 목록을 관리합니다. 이 화면은 관리자 계정에만 보입니다.</p>
+        <p class="lede">예약 현황·회원 수강권·가이드북 영상을 관리합니다. 이 화면은 관리자 계정에만 보입니다.</p>
       </header>
 
       <div class="panel state-panel" id="adminGate" hidden>
         <div class="state-icon" aria-hidden="true">🔒</div>
         <h3>관리자 전용입니다</h3>
         <p>관리자 계정으로 로그인해 주세요.</p>
+        <div class="state-actions">
+          <a class="btn btn-primary" href="#/login">로그인</a>
+        </div>
       </div>
 
       <div id="adminBody" hidden>
-        <div class="segmented" role="tablist" aria-label="관리 항목">
-          <button class="segment is-active" type="button" role="tab" aria-selected="true" data-admin-tab="members">회원 승인</button>
-          <button class="segment" type="button" role="tab" aria-selected="false" data-admin-tab="videos">영상 관리</button>
+        <div class="segmented segmented-3" role="tablist" aria-label="관리 항목">
+          <button class="segment is-active" type="button" role="tab" aria-selected="true" data-admin-tab="schedule">예약 현황</button>
+          <button class="segment" type="button" role="tab" aria-selected="false" data-admin-tab="members">회원·수강권</button>
+          <button class="segment" type="button" role="tab" aria-selected="false" data-admin-tab="videos">영상</button>
         </div>
 
-        <div id="adminMembers">
+        <!-- 예약 현황 -->
+        <div id="adminSchedule">
+          <div class="day-bar">
+            <button class="day-nav" type="button" id="adminPrevDay" aria-label="이전 날">‹</button>
+            <label class="day-pick">
+              <input type="date" id="adminDate" />
+            </label>
+            <button class="day-nav" type="button" id="adminNextDay" aria-label="다음 날">›</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="adminTodayBtn">오늘</button>
+          </div>
+          <p class="day-summary" id="adminDaySummary"></p>
+          <div class="admin-slot-list" id="adminSlotList"></div>
+          <p class="empty" id="adminSlotEmpty" hidden>이 날은 수업이 없습니다.</p>
+        </div>
+
+        <!-- 회원·수강권 -->
+        <div id="adminMembers" hidden>
           <div class="panel-toolbar">
             <h3>가입 회원 <span class="count" id="memberCount"></span></h3>
             <button class="btn btn-ghost btn-sm" type="button" id="refreshMembersBtn">새로고침</button>
@@ -363,6 +478,7 @@
           <p class="empty" id="memberEmpty" hidden>아직 가입한 회원이 없습니다.</p>
         </div>
 
+        <!-- 영상 -->
         <div id="adminVideos" hidden>
           <div class="panel-toolbar">
             <h3>등록된 영상 <span class="count" id="videoCount"></span></h3>
@@ -426,6 +542,10 @@
     <span class="bottom-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.6 12 3.8l8.5 6.8"/><path d="M5.7 9.5V20h12.6V9.5"/></svg></span>
     <span>소개</span>
   </a>
+  <a class="bottom-tab" href="#/my" data-tab="my">
+    <span class="bottom-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="5" width="17.2" height="15.6" rx="2.6"/><path d="M3.4 9.6h17.2M8 3.4v3.2M16 3.4v3.2"/><path d="m9 14.6 1.9 1.9 3.9-3.9"/></svg></span>
+    <span>내 예약</span>
+  </a>
   <a class="bottom-tab" href="#/guide" data-tab="guide">
     <span class="bottom-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.4A2.4 2.4 0 0 1 6.4 3H20v14.6H6.8A2.8 2.8 0 0 0 4 20.4z"/><path d="M4 17.6A2.8 2.8 0 0 1 6.8 14.8H20"/></svg></span>
     <span>가이드북</span>
@@ -435,6 +555,90 @@
     <span>관리자</span>
   </a>
 </nav>
+
+<!-- ============================================================
+     대화상자
+     ============================================================ -->
+<dialog class="sheet" id="bookSheet">
+  <div class="sheet-inner">
+    <header class="sheet-head">
+      <div>
+        <p class="sheet-eyebrow" id="bookSheetDate"></p>
+        <h3 id="bookSheetTitle">예약</h3>
+      </div>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <div id="bookSheetBody" class="sheet-body"></div>
+    <p class="form-msg" id="bookSheetMsg" role="alert"></p>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="cancelSheet">
+  <div class="sheet-inner">
+    <header class="sheet-head">
+      <div>
+        <p class="sheet-eyebrow">예약 취소</p>
+        <h3 id="cancelSheetTitle">이 예약을 취소할까요?</h3>
+      </div>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <p class="sheet-note" id="cancelSheetBody"></p>
+    <p class="sheet-note sheet-note-quiet">수업 2시간 전까지만 취소할 수 있고, 취소해도 회차는 차감되지 않습니다.</p>
+    <div class="sheet-actions">
+      <button class="btn btn-ghost" type="button" data-close-sheet>닫기</button>
+      <button class="btn btn-danger" type="button" id="cancelConfirmBtn">예약 취소</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="manualSheet">
+  <div class="sheet-inner">
+    <header class="sheet-head">
+      <div>
+        <p class="sheet-eyebrow" id="manualSheetDate"></p>
+        <h3 id="manualSheetTitle">수동 예약 추가</h3>
+      </div>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <div class="sheet-body" id="manualSheetBody"></div>
+    <p class="form-msg" id="manualSheetMsg" role="alert"></p>
+    <div class="sheet-actions">
+      <button class="btn btn-ghost" type="button" data-close-sheet>닫기</button>
+      <button class="btn btn-primary" type="button" id="manualConfirmBtn">예약 추가</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="sheet sheet-wide" id="passSheet">
+  <div class="sheet-inner">
+    <header class="sheet-head">
+      <div>
+        <p class="sheet-eyebrow">수강권</p>
+        <h3 id="passSheetTitle">수강권 관리</h3>
+      </div>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <div class="sheet-body" id="passSheetBody"></div>
+    <p class="form-msg" id="passSheetMsg" role="alert"></p>
+  </div>
+</dialog>
+
+<dialog class="sheet sheet-narrow" id="confirmSheet">
+  <div class="sheet-inner">
+    <header class="sheet-head">
+      <div>
+        <p class="sheet-eyebrow" id="confirmEyebrow">확인</p>
+        <h3 id="confirmTitle">진행할까요?</h3>
+      </div>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <p class="sheet-note" id="confirmBody"></p>
+    <div class="sheet-actions">
+      <button class="btn btn-ghost" type="button" data-close-sheet>닫기</button>
+      <button class="btn btn-primary" type="button" id="confirmOkBtn">확인</button>
+    </div>
+  </div>
+</dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
