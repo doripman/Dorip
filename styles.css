@@ -719,7 +719,7 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .push-copy strong { font-size: 14.5px; }
 .push-copy p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
 .push-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.push-actions .btn { flex: 1 1 auto; }
+.push-actions .btn { flex: 0 1 auto; min-width: 132px; }
 .push-actions .btn[hidden] { display: none; }
 
 .form-row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 10px; }
