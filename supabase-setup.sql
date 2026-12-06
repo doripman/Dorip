@@ -542,8 +542,8 @@ begin
         from public.passes pa
         join public.program_settings ps on ps.program_type = pa.program_type
         left join lateral (
-          select count(*) filter (where r.status = 'booked')::integer as booked,
-                 count(*) filter (where r.status = 'noshow')::integer as noshow
+          select (count(*) filter (where r.status = 'booked'))::integer as booked,
+                 (count(*) filter (where r.status = 'noshow'))::integer as noshow
             from public.reservations r
            where r.pass_id = pa.id
         ) b on true
@@ -750,7 +750,8 @@ begin
     return jsonb_build_object('ok', false, 'code', 'past', 'message', '지난 날짜는 예약할 수 없습니다.');
   end if;
 
-  if p_date > v_today + 13 then
+  -- 회원은 2주 안의 날짜만. 관리자는 그 이후 날짜도 대신 예약할 수 있습니다.
+  if p_date > v_today + 13 and not public.is_admin() then
     return jsonb_build_object('ok', false, 'code', 'horizon', 'message', '예약은 오늘부터 2주(14일) 안의 날짜만 가능합니다.');
   end if;
 
@@ -948,7 +949,7 @@ begin
     'weekday', v_weekday,
     'version_label', (select sv.label from public.schedule_versions sv where sv.id = v_version),
     'slots', coalesce((
-      select jsonb_agg(t.row order by t.start_hour)
+      select jsonb_agg(t.slot_json order by t.start_hour)
         from (
           select s.start_hour,
                  jsonb_build_object(
@@ -990,7 +991,7 @@ begin
                         and s.start_hour >= r.start_hour
                         and s.start_hour < r.start_hour + r.duration_hours
                      ), '[]'::jsonb)
-                 ) as row
+                 ) as slot_json
             from public.schedule_slots s
             join public.slot_kinds k on k.kind = s.slot_kind
            where s.version_id = v_version and s.weekday = v_weekday
