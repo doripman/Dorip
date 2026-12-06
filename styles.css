@@ -313,10 +313,6 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
 }
 .hero-lead { color: var(--text-dim); font-size: 15.5px; max-width: 46ch; }
 .hero-lead strong { color: var(--text); font-weight: 700; }
-.hero-lead strong.brand-name {
-  font-family: var(--font-brand); font-weight: 400; font-size: 1.18em;
-  letter-spacing: 0;
-}
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
 .hero-facts {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -873,11 +869,6 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 }
 .footer-inner { display: grid; gap: 6px; }
 .footer-brand { color: var(--text-dim); font-weight: 700; font-size: 13.5px; }
-.footer-brand .brand-script {
-  font-family: var(--font-brand); font-weight: 400;
-  font-size: 1.55em; letter-spacing: 0.01em; line-height: 1;
-  margin-right: 4px;
-}
 .footer-sub { font-size: 11px; letter-spacing: .04em; color: var(--faint); }
 .footer-copy { color: var(--faint); }
 
