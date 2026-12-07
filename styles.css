@@ -578,6 +578,7 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .form { display: grid; gap: 14px; }
 .field { display: grid; gap: 7px; }
 .field > span { font-size: 12.5px; font-weight: 650; color: var(--muted); letter-spacing: .01em; }
+.field > .field-hint { font-size: 12px; font-weight: 500; color: var(--muted); line-height: 1.5; letter-spacing: 0; }
 .field input, .field textarea, .field select {
   width: 100%; padding: 13px 14px; border-radius: var(--radius-sm);
   background: var(--bg); border: 1px solid var(--line-strong);
