@@ -70,6 +70,8 @@
     myTried: false,
     adminError: '',
     passCtx: null,
+    nameCtx: null,
+    nameSaving: false,
     manualCtx: null
   };
 
@@ -1485,6 +1487,7 @@
             '<div class="member-passes">' + passChips + '</div>' +
           '</div>' +
           '<div class="member-actions">' + approveBtn +
+            '<button class="btn btn-ghost btn-sm" type="button" data-member-name="' + escapeHtml(m.id) + '">이름 변경</button>' +
             '<button class="btn btn-ghost btn-sm" type="button" data-member-pass="' + escapeHtml(m.id) + '">수강권</button>' +
           '</div>' +
         '</div>';
@@ -1510,6 +1513,87 @@
       button.disabled = false;
       button.textContent = next ? '승인' : '승인 취소';
       toast('변경하지 못했습니다. ' + err.message);
+    }
+  }
+
+  /* ---- 회원 이름 변경 시트 ---- */
+  function openNameSheet(memberId) {
+    const member = (state.adminMembers || []).find((m) => String(m.id) === String(memberId));
+    if (!member) return;
+    state.nameCtx = memberId;
+    state.nameSaving = false;
+    const current = member.name || '';
+    const dlg = $('#nameSheet');
+    const title = $('#nameSheetTitle');
+    if (title) title.textContent = (current || member.email || '회원') + ' 님 이름 변경';
+    const form = $('#nameForm');
+    const input = form ? form.elements.name : null;
+    if (input) {
+      input.value = current;
+      input.disabled = false;
+    }
+    if (form) {
+      const btn = form.querySelector('button[type="submit"]');
+      if (btn) { btn.disabled = false; btn.textContent = '저장'; }
+      setMsg(form.querySelector('[data-msg]'), '');
+    }
+    openDialog(dlg);
+    if (input) {
+      try { input.focus(); input.select(); } catch (err) { /* 무시 */ }
+    }
+  }
+
+  function applyMemberName(id, name) {
+    (state.adminMembers || []).forEach((m) => {
+      if (String(m.id) === String(id)) m.name = name;
+    });
+    if (state.profile && String(state.profile.id) === String(id)) state.profile.name = name;
+    renderMembers();
+
+    let dayChanged = false;
+    ((state.adminDay && state.adminDay.slots) || []).forEach((s) => {
+      (s.reservations || []).forEach((r) => {
+        if (String(r.user_id) === String(id)) { r.name = name; dayChanged = true; }
+      });
+    });
+    if (dayChanged) renderAdminDay();
+  }
+
+  async function submitNameForm(form) {
+    const id = state.nameCtx;
+    const input = form.elements.name;
+    const msg = form.querySelector('[data-msg]');
+    const member = (state.adminMembers || []).find((m) => String(m.id) === String(id));
+    if (!member || state.nameSaving) return;
+
+    const nextName = (input && input.value ? input.value : '').trim();
+    if (!nextName) {
+      setMsg(msg, '이름을 넣어 주세요.');
+      if (input) input.focus();
+      return;
+    }
+    if (nextName === (member.name || '')) { form.closest('dialog').close(); return; }
+
+    const btn = form.querySelector('button[type="submit"]');
+    state.nameSaving = true;
+    if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+    setMsg(msg, '');
+    try {
+      const rows = await query(
+        state.sb.from('profiles').update({ name: nextName }).eq('id', id).select('id,name')
+      );
+      if (!rows || !rows.length) {
+        setMsg(msg, '이름을 저장하지 못했습니다. 잠시 뒤 다시 해 주세요.');
+        return;
+      }
+      applyMemberName(id, nextName);
+      form.closest('dialog').close();
+      toast(nextName + ' 님으로 이름을 바꿨습니다.');
+    } catch (err) {
+      setMsg(msg, authErrorText(err));
+    } finally {
+      state.nameSaving = false;
+      if (btn) { btn.disabled = false; btn.textContent = '저장'; }
     }
   }
 
@@ -1804,7 +1888,7 @@
   }
 
   function initSheets() {
-    ['bookSheet', 'cancelSheet', 'manualSheet', 'passSheet'].forEach((id) => {
+    ['bookSheet', 'cancelSheet', 'manualSheet', 'passSheet', 'nameSheet'].forEach((id) => {
       const dlg = document.getElementById(id);
       if (!dlg) return;
       dlg.addEventListener('click', (ev) => {
@@ -1997,6 +2081,9 @@
       const approve = t.closest('[data-approve]');
       if (approve) { toggleApprove(approve); return; }
 
+      const memberName = t.closest('[data-member-name]');
+      if (memberName) { openNameSheet(memberName.getAttribute('data-member-name')); return; }
+
       const memberPass = t.closest('[data-member-pass]');
       if (memberPass) { openPassSheet(memberPass.getAttribute('data-member-pass')); return; }
 
@@ -2047,6 +2134,7 @@
     document.addEventListener('submit', (ev) => {
       const form = ev.target;
       if (form.id === 'videoForm') { ev.preventDefault(); submitVideoForm(form); return; }
+      if (form.id === 'nameForm') { ev.preventDefault(); submitNameForm(form); return; }
       if (form.matches && form.matches('.pass-edit')) { ev.preventDefault(); submitPassForm(form); return; }
     });
 

@@ -25,7 +25,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/DAEAM_LEE_TAE_JOON.woff2" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="styles.css?v=17" />
+<link rel="stylesheet" href="styles.css?v=19" />
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -790,6 +790,29 @@
   </div>
 </dialog>
 
+<dialog class="sheet sheet-narrow" id="nameSheet">
+  <div class="sheet-inner">
+    <header class="sheet-head">
+      <div>
+        <p class="sheet-eyebrow">회원 이름</p>
+        <h3 id="nameSheetTitle">이름 변경</h3>
+      </div>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <form id="nameForm" class="sheet-body" novalidate>
+      <label class="field">
+        <span>이름</span>
+        <input type="text" name="name" maxlength="30" autocomplete="off" enterkeyhint="done" placeholder="예: 홍길동" />
+      </label>
+      <p class="form-msg" data-msg role="alert"></p>
+      <div class="sheet-actions">
+        <button class="btn btn-ghost" type="button" data-close-sheet>닫기</button>
+        <button class="btn btn-primary" type="submit">저장</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 <dialog class="sheet sheet-narrow" id="confirmSheet">
   <div class="sheet-inner">
     <header class="sheet-head">
@@ -811,6 +834,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script src="app.js?v=17"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>
