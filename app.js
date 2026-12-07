@@ -1015,7 +1015,7 @@
 
       let reason = '';
       if (!pass) reason = '사용할 수 있는 수강권이 없습니다';
-      else if (slot.blocked) reason = '예약이 막힌 시간입니다. 훈련소로 연락해 주세요';
+      else if (slot.blocked) reason = '예약이 차단된 시간입니다. 훈련소로 연락해 주세요';
       else if (slot.cutoff) reason = '수업 1시간 전이라 예약이 마감되었습니다';
       else if (!roomOk) reason = isTwo ? '두 시간 중 한 시간이 마감이거나 열려 있지 않습니다' : '정원이 찼습니다';
       const disabled = !!reason;
@@ -1357,11 +1357,11 @@
     const blockedAll = !!day.blocked_all_day;
     if (dayBlockBtn) {
       dayBlockBtn.disabled = false;
-      dayBlockBtn.textContent = blockedAll ? '종일 차단 해제' : '이 날 종일 막기';
+      dayBlockBtn.textContent = blockedAll ? '종일 차단 해제' : '이 날 종일 차단';
       dayBlockBtn.classList.toggle('btn-danger', blockedAll);
     }
     if (blockNote) {
-      blockNote.textContent = blockedAll ? '종일 예약이 막혀 있습니다.' : '';
+      blockNote.textContent = blockedAll ? '종일 예약이 차단되어 있습니다.' : '';
     }
     if (summary) {
       summary.innerHTML = fmtLong(day.date) + ' · <strong>' + slots.length + '타임</strong>' +
@@ -1405,12 +1405,12 @@
       const blockBtn = '<button class="btn-mini' + (blocked ? ' is-warn' : '') + '" type="button"' +
         ' data-block-hour="' + s.start_hour + '"' +
         (blocked && s.blocked_reason ? ' title="' + escapeHtml(s.blocked_reason) + '"' : '') + '>' +
-        (blocked ? '차단 해제' : '예약 막기') + '</button>';
+        (blocked ? '차단 해제' : '예약 차단') + '</button>';
       return '<div class="aslot' + (people ? '' : ' is-empty') + (blocked ? ' is-blocked' : '') + '">' +
         '<div class="aslot-head">' +
           '<span class="aslot-time">' + hh(s.start_hour) + '</span>' +
           '<span class="aslot-prog' + (blocked ? ' is-blocked' : '') + '">' + escapeHtml(s.label) +
-            (blocked ? ' · 막힘' : '') + '</span>' +
+            (blocked ? ' · 차단' : '') + '</span>' +
           '<span class="aslot-count' + (full ? ' is-full' : '') + '"><b>' + s.load + '</b> / ' + s.capacity + '명</span>' +
           '<div class="aslot-actions">' + attendAll + blockBtn +
             '<button class="btn-mini" type="button" data-manual-hour="' + s.start_hour + '">+ 예약</button>' +
@@ -1420,7 +1420,7 @@
     }).join('');
   }
 
-  /* ---- 예약 막기(차단) ---- */
+  /* ---- 예약 차단 ---- */
   function adminBlocks() {
     return Array.isArray(state.adminBlocks) ? state.adminBlocks : [];
   }
@@ -1474,7 +1474,7 @@
         toast((res && res.message) || '바꾸지 못했습니다.');
         return false;
       }
-      toast(res.message || (blocked ? '예약을 막았습니다.' : '차단을 해제했습니다.'));
+      toast(res.message || (blocked ? '예약을 차단했습니다.' : '차단을 해제했습니다.'));
       return true;
     } catch (err) {
       toast(authErrorText(err));
@@ -1492,10 +1492,10 @@
     const people = Number(slot.load) || 0;
     if (people > 0) {
       const ok = await askConfirm({
-        eyebrow: '예약 막기',
-        title: hh(slot.start_hour) + ' 시간을 막을까요?',
-        body: '이미 예약 ' + people + '명이 있습니다. 예약은 그대로 두고 새 예약만 막습니다.',
-        okText: '막기',
+        eyebrow: '예약 차단',
+        title: hh(slot.start_hour) + ' 시간을 차단할까요?',
+        body: '이미 예약 ' + people + '명이 있습니다. 예약은 그대로 두고 새 예약만 차단합니다.',
+        okText: '차단',
         danger: true
       });
       if (!ok) return;
@@ -1514,10 +1514,10 @@
     const total = ((day && day.slots) || []).reduce((n, s) => n + (Number(s.load) || 0), 0);
     if (total > 0) {
       const ok = await askConfirm({
-        eyebrow: '예약 막기',
-        title: fmtLong(dateIso) + '을 종일 막을까요?',
-        body: '이미 예약 ' + total + '명이 있습니다. 예약은 그대로 두고 그 날의 새 예약만 막습니다.',
-        okText: '종일 막기',
+        eyebrow: '예약 차단',
+        title: fmtLong(dateIso) + '을 종일 차단할까요?',
+        body: '이미 예약 ' + total + '명이 있습니다. 예약은 그대로 두고 그 날의 새 예약만 차단합니다.',
+        okText: '종일 차단',
         danger: true
       });
       if (!ok) return;
@@ -1545,7 +1545,7 @@
         if (input) input.value = dateIso;
         await loadAdminDay();
       } else {
-        setMsg(msg, '막지 못했습니다. 다시 시도해 주세요.');
+        setMsg(msg, '차단하지 못했습니다. 다시 시도해 주세요.');
       }
     } finally {
       if (btn) btn.disabled = false;

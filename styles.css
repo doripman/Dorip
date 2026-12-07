@@ -912,7 +912,7 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
   .aslot-actions .btn-mini { min-height: 28px; padding: 4px 8px; font-size: 11px; }
 }
 
-/* 관리자 — 날짜 칩·예약 막기 */
+/* 관리자 — 날짜 칩·예약 차단 */
 .date-chip.is-red-day b,
 .date-chip.is-red-day strong { color: var(--danger-text); }
 .date-chip.is-active.is-red-day b,

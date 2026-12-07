@@ -633,7 +633,7 @@
           <div class="date-strip" id="adminDateStrip" role="tablist" aria-label="관리 날짜"></div>
           <p class="day-summary" id="adminDaySummary"></p>
           <div class="admin-block-bar">
-            <button class="btn btn-ghost btn-sm" type="button" id="adminBlockDayBtn">이 날 종일 막기</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="adminBlockDayBtn">이 날 종일 차단</button>
             <span class="admin-block-note" id="adminBlockNote"></span>
           </div>
           <div class="admin-slot-list" id="adminSlotList"></div>
@@ -641,7 +641,7 @@
 
           <section class="panel admin-block-panel">
             <div class="panel-toolbar">
-              <h3>특정 날·시간 예약 막기</h3>
+              <h3>특정 날·시간 예약 차단</h3>
               <span class="count" id="blockCount"></span>
             </div>
             <div class="form-row">
@@ -659,11 +659,11 @@
               <input type="text" id="blockReason" maxlength="60" placeholder="예: 해부학 오프라인 수업" />
             </label>
             <div class="form-actions">
-              <button class="btn btn-primary btn-sm" type="button" id="blockAddBtn">막기</button>
+              <button class="btn btn-primary btn-sm" type="button" id="blockAddBtn">차단</button>
             </div>
             <p class="form-msg" id="blockMsg"></p>
             <div class="blocked-list" id="blockedList"></div>
-            <p class="empty" id="blockedEmpty" hidden>막아 둔 날·시간이 없습니다.</p>
+            <p class="empty" id="blockedEmpty" hidden>차단해 둔 날·시간이 없습니다.</p>
           </section>
         </div>
 
@@ -867,6 +867,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
 <script src="config.js?v=21"></script>
-<script src="app.js?v=26"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

@@ -258,9 +258,9 @@ create index if not exists reservations_user_idx
 create index if not exists reservations_pass_idx
   on public.reservations (pass_id, status);
 
--- 4-1) 예약 차단(막아 둔 날·시간) ---------------------------------------------
---    hour 가 null 이면 그 날 종일, 0~23 이면 그 한 시간만 새 예약을 막습니다.
---    이미 잡힌 예약은 그대로 두고, 새 예약만 막습니다.
+-- 4-1) 예약 차단(차단해 둔 날·시간) --------------------------------------------
+--    hour 가 null 이면 그 날 종일, 0~23 이면 그 한 시간만 새 예약을 차단합니다.
+--    이미 잡힌 예약은 그대로 두고, 새 예약만 차단합니다.
 create table if not exists public.blocked_slots (
   id         uuid primary key default gen_random_uuid(),
   block_date date not null,
@@ -269,7 +269,7 @@ create table if not exists public.blocked_slots (
   created_at timestamptz not null default now()
 );
 
-comment on table  public.blocked_slots is '예약을 막아 둔 날·시간. hour 가 null 이면 종일 차단.';
+comment on table  public.blocked_slots is '예약을 차단해 둔 날·시간. hour 가 null 이면 종일 차단.';
 comment on column public.blocked_slots.hour is 'null = 종일 차단 | 0~23 = 그 한 시간 슬롯만 차단';
 
 -- 같은 날·같은 시간은 한 줄만 (종일 차단은 coalesce(hour, -1) = -1 로 구분)
@@ -279,7 +279,7 @@ create unique index if not exists blocked_slots_date_hour_uidx
 create index if not exists blocked_slots_date_idx
   on public.blocked_slots (block_date);
 
--- 처음 막아 두는 날: 2027-01-30 10:00·11:00 (해부학 오프라인 수업)
+-- 처음 차단해 두는 날: 2027-01-30 10:00·11:00 (해부학 오프라인 수업)
 insert into public.blocked_slots (block_date, hour, reason)
 values ('2027-01-30', 10, '해부학 오프라인 수업'),
        ('2027-01-30', 11, '해부학 오프라인 수업')
@@ -625,7 +625,7 @@ $$;
 --    인원수·예약자 이름은 절대 돌려주지 않습니다.
 --    open       : 그 시간에 자리가 있음 (60분·요가·자율)
 --    open_120   : 그 시간과 다음 시간이 모두 60·120분 칸이고 둘 다 자리가 있음
---    blocked    : 관리자가 막아 둔 날·시간. true 이면 open·open_120·cutoff 가 모두 false
+--    blocked    : 관리자가 차단해 둔 날·시간. true 이면 open·open_120·cutoff 가 모두 false
 create or replace function public.get_booking_schedule(
   p_start_date date default null,
   p_days integer default 14
@@ -817,8 +817,8 @@ begin
     return jsonb_build_object('ok', false, 'code', 'past', 'message', '지난 날짜는 예약할 수 없습니다.');
   end if;
 
-  -- 관리자가 막아 둔 날·시간은 회원이 예약할 수 없습니다.
-  -- (종일 차단이면 어느 시간이든, 120분은 두 시간 중 하나라도 막혔으면 불가. 관리자는 예외)
+  -- 관리자가 차단해 둔 날·시간은 회원이 예약할 수 없습니다.
+  -- (종일 차단이면 어느 시간이든, 120분은 두 시간 중 하나라도 차단되었으면 불가. 관리자는 예외)
   if not public.is_admin() then
     if exists (
       select 1 from public.blocked_slots b
@@ -826,7 +826,7 @@ begin
          and (b.hour is null or b.hour between p_start_hour and (p_start_hour + v_duration - 1))
     ) then
       return jsonb_build_object('ok', false, 'code', 'blocked',
-        'message', '예약이 막힌 시간입니다. 훈련소로 연락해 주세요.');
+        'message', '예약이 차단된 시간입니다. 훈련소로 연락해 주세요.');
     end if;
   end if;
 
@@ -1235,8 +1235,8 @@ begin
 end;
 $$;
 
--- 11-4) 막아 둔 날·시간 목록 -------------------------------------------------
---    오늘(p_from) 이후로 막아 둔 슬롯을 날짜·시간 순으로 돌려줍니다.
+-- 11-4) 차단해 둔 날·시간 목록 -------------------------------------------------
+--    오늘(p_from) 이후로 차단해 둔 슬롯을 날짜·시간 순으로 돌려줍니다.
 create or replace function public.admin_list_blocked_slots(p_from date default current_date)
 returns jsonb
 language plpgsql
@@ -1266,9 +1266,9 @@ begin
 end;
 $$;
 
--- 11-5) 날·시간 예약 막기 / 해제 ---------------------------------------------
+-- 11-5) 날·시간 예약 차단 / 해제 ---------------------------------------------
 --    p_hour 가 null 이면 그 날 종일, 0~23 이면 그 한 시간만.
---    종일 막기를 걸면 그 날의 시간별 차단은 지우고 종일 차단 한 줄로 정리합니다.
+--    종일 차단을 걸면 그 날의 시간별 차단은 지우고 종일 차단 한 줄로 정리합니다.
 create or replace function public.admin_set_block_slot(
   p_date    date,
   p_hour    integer default null,
@@ -1304,7 +1304,7 @@ begin
     on conflict (block_date, (coalesce(hour, -1))) do update
       set reason = coalesce(excluded.reason, public.blocked_slots.reason);
 
-    return jsonb_build_object('ok', true, 'message', '예약을 막았습니다.');
+    return jsonb_build_object('ok', true, 'message', '예약을 차단했습니다.');
   end if;
 
   delete from public.blocked_slots b
