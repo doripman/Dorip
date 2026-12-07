@@ -1361,7 +1361,7 @@
       dayBlockBtn.classList.toggle('btn-danger', blockedAll);
     }
     if (blockNote) {
-      blockNote.textContent = blockedAll ? '종일 예약이 맑혀 있습니다.' : '';
+      blockNote.textContent = blockedAll ? '종일 예약이 막혀 있습니다.' : '';
     }
     if (summary) {
       summary.innerHTML = fmtLong(day.date) + ' · <strong>' + slots.length + '타임</strong>' +
