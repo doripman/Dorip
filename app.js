@@ -387,7 +387,7 @@
       if (!el) return;
       if (el.getAttribute('data-missing') === '1') {
         ev.preventDefault();
-        toast('아직 연결되지 않은 링크입니다. 도립맨님께 문의해 주세요.');
+        toast('아직 연결되지 않은 링크입니다. 훈련소로 문의해 주세요.');
       }
     });
   }
@@ -573,13 +573,13 @@
     if (state.profileState === 'loading' || state.profileState === 'idle') { show(loadPanel); return; }
     if (state.profileState === 'error') {
       show(setupPanel);
-      $('#loginSetupBody').textContent = '회원 정보를 불러오지 못했습니다. (' + state.profileError + ') 새로고침 후에도 계속되면 도립맨님께 알려 주세요.';
+      $('#loginSetupBody').textContent = '회원 정보를 불러오지 못했습니다. (' + state.profileError + ') 새로고침 후에도 계속되면 훈련소로 문의해 주세요.';
       return;
     }
     if (state.profileState === 'missing') {
       show(statePanel);
       $('#loginStateTitle').textContent = '프로필 준비 중';
-      $('#loginStateBody').textContent = '가입은 완료되었지만 회원 정보가 아직 만들어지지 않았습니다. 잠시 후 새로고침을 눌러 주세요. 계속되면 도립맨님께 알려 주세요.';
+      $('#loginStateBody').textContent = '가입은 완료되었지만 회원 정보가 아직 만들어지지 않았습니다. 잠시 후 새로고침을 눌러 주세요. 계속되면 훈련소로 문의해 주세요.';
       $('#loginStateUser').textContent = state.user.email || '';
       return;
     }
@@ -634,7 +634,7 @@
       return;
     }
     if (state.profileState === 'missing' || !canUse(state.profile)) {
-      myGate('승인 대기 중', ui.pendingBody || '가입 신청이 접수되었습니다. 도립맨님이 승인하면 예약할 수 있습니다.',
+      myGate('승인 대기 중', ui.pendingBody || '가입 신청이 접수되었습니다. 승인 후 예약할 수 있습니다.',
         '<a class="btn btn-ghost" href="#/login">확인</a><button class="btn btn-quiet" type="button" data-logout>로그아웃</button>');
       return;
     }
@@ -924,7 +924,7 @@
     });
 
     if (!any) {
-      html += '<p class="sheet-note sheet-note-quiet">수강권이 없거나 그 시간에 자리가 없습니다. 도립맨님께 문의해 주세요.</p>';
+      html += '<p class="sheet-note sheet-note-quiet">수강권이 없거나 그 시간에 자리가 없습니다. 훈련소로 문의해 주세요.</p>';
     }
 
     $('#bookSheetBody').innerHTML = html;
@@ -1093,7 +1093,7 @@
         empty.hidden = false;
         empty.textContent = state.videos.length
           ? '이 챕터에는 아직 영상이 없습니다.'
-          : '아직 등록된 영상이 없습니다. 도립맨님이 곧 올려 드립니다.';
+          : '아직 등록된 영상이 없습니다.';
       }
       return;
     }
@@ -1144,7 +1144,7 @@
     if (!video) { body.innerHTML = ''; return; }
     const info = parseVideoUrl(video.video_url);
     if (!info) {
-      body.innerHTML = '<p class="video-note">영상 주소를 재생할 수 없습니다. 도립맨님께 알려 주세요.</p>';
+      body.innerHTML = '<p class="video-note">영상 주소를 재생할 수 없습니다. 훈련소로 문의해 주세요.</p>';
       return;
     }
     body.innerHTML = videoMarkup(info, video.title);
