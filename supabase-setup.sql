@@ -258,6 +258,33 @@ create index if not exists reservations_user_idx
 create index if not exists reservations_pass_idx
   on public.reservations (pass_id, status);
 
+-- 4-1) 예약 차단(막아 둔 날·시간) ---------------------------------------------
+--    hour 가 null 이면 그 날 종일, 0~23 이면 그 한 시간만 새 예약을 막습니다.
+--    이미 잡힌 예약은 그대로 두고, 새 예약만 막습니다.
+create table if not exists public.blocked_slots (
+  id         uuid primary key default gen_random_uuid(),
+  block_date date not null,
+  hour       integer check (hour is null or (hour >= 0 and hour <= 23)),
+  reason     text,
+  created_at timestamptz not null default now()
+);
+
+comment on table  public.blocked_slots is '예약을 막아 둔 날·시간. hour 가 null 이면 종일 차단.';
+comment on column public.blocked_slots.hour is 'null = 종일 차단 | 0~23 = 그 한 시간 슬롯만 차단';
+
+-- 같은 날·같은 시간은 한 줄만 (종일 차단은 coalesce(hour, -1) = -1 로 구분)
+create unique index if not exists blocked_slots_date_hour_uidx
+  on public.blocked_slots (block_date, (coalesce(hour, -1)));
+
+create index if not exists blocked_slots_date_idx
+  on public.blocked_slots (block_date);
+
+-- 처음 막아 두는 날: 2027-01-30 10:00·11:00 (해부학 오프라인 수업)
+insert into public.blocked_slots (block_date, hour, reason)
+values ('2027-01-30', 10, '해부학 오프라인 수업'),
+       ('2027-01-30', 11, '해부학 오프라인 수업')
+on conflict (block_date, (coalesce(hour, -1))) do nothing;
+
 -- =============================================================================
 -- 5) 도우미 함수
 -- =============================================================================
@@ -598,6 +625,7 @@ $$;
 --    인원수·예약자 이름은 절대 돌려주지 않습니다.
 --    open       : 그 시간에 자리가 있음 (60분·요가·자율)
 --    open_120   : 그 시간과 다음 시간이 모두 60·120분 칸이고 둘 다 자리가 있음
+--    blocked    : 관리자가 막아 둔 날·시간. true 이면 open·open_120·cutoff 가 모두 false
 create or replace function public.get_booking_schedule(
   p_start_date date default null,
   p_days integer default 14
@@ -638,13 +666,18 @@ begin
                'label', k.label_ko,
                'capacity', k.capacity,
                'past', (public.slot_start_at(d.dt::date, s.start_hour) <= now()),
-               'cutoff', (not public.is_admin()
+               'blocked', bl.blocked,
+               'cutoff', (not bl.blocked
+                          and not public.is_admin()
                           and public.slot_start_at(d.dt::date, s.start_hour) - interval '1 hour' <= now()),
-               'open', ((public.slot_load(d.dt::date, s.start_hour, s.slot_kind) < k.capacity)
+               'open', (not bl.blocked
+                        and (public.slot_load(d.dt::date, s.start_hour, s.slot_kind) < k.capacity)
                         and (public.is_admin()
                              or public.slot_start_at(d.dt::date, s.start_hour) - interval '1 hour' > now())),
                'open_120', case when s.slot_kind = 'hb' then (
-                   exists (
+                   not bl.blocked
+                   and not bl.blocked_next
+                   and exists (
                      select 1 from public.schedule_slots s2
                       where s2.version_id = v.id
                         and s2.weekday = s.weekday
@@ -685,6 +718,18 @@ begin
           on s.version_id = v.id
          and s.weekday = extract(dow from d.dt)::smallint
         join public.slot_kinds k on k.kind = s.slot_kind
+        join lateral (
+          select exists (
+                   select 1 from public.blocked_slots b
+                    where b.block_date = d.dt::date
+                      and (b.hour is null or b.hour = s.start_hour)
+                 ) as blocked,
+                 exists (
+                   select 1 from public.blocked_slots b2
+                    where b2.block_date = d.dt::date
+                      and (b2.hour is null or b2.hour = s.start_hour + 1)
+                 ) as blocked_next
+        ) bl on true
     ), '[]'::jsonb)
   );
 end;
@@ -770,6 +815,19 @@ begin
 
   if p_date < v_today then
     return jsonb_build_object('ok', false, 'code', 'past', 'message', '지난 날짜는 예약할 수 없습니다.');
+  end if;
+
+  -- 관리자가 막아 둔 날·시간은 회원이 예약할 수 없습니다.
+  -- (종일 차단이면 어느 시간이든, 120분은 두 시간 중 하나라도 막혔으면 불가. 관리자는 예외)
+  if not public.is_admin() then
+    if exists (
+      select 1 from public.blocked_slots b
+       where b.block_date = p_date
+         and (b.hour is null or b.hour between p_start_hour and (p_start_hour + v_duration - 1))
+    ) then
+      return jsonb_build_object('ok', false, 'code', 'blocked',
+        'message', '예약이 막힌 시간입니다. 훈련소로 연락해 주세요.');
+    end if;
   end if;
 
   -- 회원은 2주 안의 날짜만. 관리자는 그 이후 날짜도 대신 예약할 수 있습니다.
@@ -989,6 +1047,10 @@ begin
     'date', p_date,
     'weekday', v_weekday,
     'version_label', (select sv.label from public.schedule_versions sv where sv.id = v_version),
+    'blocked_all_day', exists (
+      select 1 from public.blocked_slots b
+       where b.block_date = p_date and b.hour is null
+    ),
     'slots', coalesce((
       select jsonb_agg(t.slot_json order by t.start_hour)
         from (
@@ -1000,6 +1062,18 @@ begin
                    'capacity', k.capacity,
                    'load', public.slot_load(p_date, s.start_hour, s.slot_kind),
                    'past', (public.slot_start_at(p_date, s.start_hour) <= now()),
+                   'blocked', exists (
+                     select 1 from public.blocked_slots b
+                      where b.block_date = p_date
+                        and (b.hour is null or b.hour = s.start_hour)
+                   ),
+                   'blocked_reason', (
+                     select b.reason from public.blocked_slots b
+                      where b.block_date = p_date
+                        and (b.hour is null or b.hour = s.start_hour)
+                      order by b.hour nulls first
+                      limit 1
+                   ),
                    'reservations', coalesce((
                      select jsonb_agg(jsonb_build_object(
                               'id', r.id,
@@ -1161,6 +1235,86 @@ begin
 end;
 $$;
 
+-- 11-4) 막아 둔 날·시간 목록 -------------------------------------------------
+--    오늘(p_from) 이후로 막아 둔 슬롯을 날짜·시간 순으로 돌려줍니다.
+create or replace function public.admin_list_blocked_slots(p_from date default current_date)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_out jsonb;
+begin
+  if not public.is_admin() then
+    raise exception '관리자만 사용할 수 있습니다.';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', b.id,
+           'block_date', b.block_date,
+           'hour', b.hour,
+           'reason', b.reason,
+           'created_at', b.created_at
+         ) order by b.block_date asc, b.hour asc nulls first), '[]'::jsonb)
+    into v_out
+    from public.blocked_slots b
+   where b.block_date >= coalesce(p_from, current_date);
+
+  return v_out;
+end;
+$$;
+
+-- 11-5) 날·시간 예약 막기 / 해제 ---------------------------------------------
+--    p_hour 가 null 이면 그 날 종일, 0~23 이면 그 한 시간만.
+--    종일 막기를 걸면 그 날의 시간별 차단은 지우고 종일 차단 한 줄로 정리합니다.
+create or replace function public.admin_set_block_slot(
+  p_date    date,
+  p_hour    integer default null,
+  p_blocked boolean default true,
+  p_reason  text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then
+    raise exception '관리자만 사용할 수 있습니다.';
+  end if;
+
+  if p_date is null then
+    return jsonb_build_object('ok', false, 'code', 'date', 'message', '날짜를 골라 주세요.');
+  end if;
+
+  if p_hour is not null and (p_hour < 0 or p_hour > 23) then
+    return jsonb_build_object('ok', false, 'code', 'time', 'message', '시간이 올바르지 않습니다.');
+  end if;
+
+  if coalesce(p_blocked, true) then
+    if p_hour is null then
+      delete from public.blocked_slots b
+       where b.block_date = p_date and b.hour is not null;
+    end if;
+
+    insert into public.blocked_slots (block_date, hour, reason)
+    values (p_date, p_hour, nullif(btrim(coalesce(p_reason, '')), ''))
+    on conflict (block_date, (coalesce(hour, -1))) do update
+      set reason = coalesce(excluded.reason, public.blocked_slots.reason);
+
+    return jsonb_build_object('ok', true, 'message', '예약을 막았습니다.');
+  end if;
+
+  delete from public.blocked_slots b
+   where b.block_date = p_date
+     and b.hour is not distinct from p_hour;
+
+  return jsonb_build_object('ok', true, 'message', '차단을 해제했습니다.');
+end;
+$$;
+
 -- =============================================================================
 -- 12) Row Level Security — 규칙 그대로 잠급니다
 -- =============================================================================
@@ -1172,6 +1326,7 @@ alter table public.schedule_versions enable row level security;
 alter table public.schedule_slots    enable row level security;
 alter table public.passes            enable row level security;
 alter table public.reservations      enable row level security;
+alter table public.blocked_slots     enable row level security;
 
 -- 12-1) profiles : 본인 것 1행만 조회, 관리자는 전체 조회
 drop policy if exists "profiles_select_own"   on public.profiles;
@@ -1278,6 +1433,21 @@ create policy "reservations_admin_all"
 drop policy if exists "reservations_insert_member" on public.reservations;
 drop policy if exists "reservations_update_member" on public.reservations;
 
+-- 12-7) blocked_slots : 승인된 회원은 조회만, 추가·수정·삭제는 관리자만
+--    (실제 추가·삭제는 admin_set_block_slot 함수로 합니다)
+drop policy if exists "blocked_slots_select" on public.blocked_slots;
+create policy "blocked_slots_select"
+  on public.blocked_slots for select
+  to authenticated
+  using (public.is_approved_member() or public.is_admin());
+
+drop policy if exists "blocked_slots_admin_all" on public.blocked_slots;
+create policy "blocked_slots_admin_all"
+  on public.blocked_slots for all
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
 -- =============================================================================
 -- 13) 권한
 -- =============================================================================
@@ -1291,6 +1461,7 @@ grant select on public.schedule_versions to authenticated;
 grant select on public.schedule_slots to authenticated;
 grant select on public.passes to authenticated;
 grant select on public.reservations to authenticated;
+grant select, insert, update, delete on public.blocked_slots to authenticated;
 
 -- 내부 도우미 함수·트리거 함수는 앱(anon·authenticated)에서 직접 부를 수 없게 막습니다.
 -- (security definer 함수 안에서 부르는 것은 함수 소유자 권한이라 그대로 동작합니다)
@@ -1314,6 +1485,8 @@ revoke all on function public.cancel_my_reservation(uuid) from public, anon;
 revoke all on function public.admin_day_schedule(date) from public, anon;
 revoke all on function public.admin_set_reservation_status(uuid, text) from public, anon;
 revoke all on function public.admin_save_pass(uuid, uuid, text, integer, integer, date, date, boolean, text) from public, anon;
+revoke all on function public.admin_list_blocked_slots(date) from public, anon;
+revoke all on function public.admin_set_block_slot(date, integer, boolean, text) from public, anon;
 
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.is_approved_member() to authenticated;
@@ -1324,6 +1497,8 @@ grant execute on function public.cancel_my_reservation(uuid) to authenticated;
 grant execute on function public.admin_day_schedule(date) to authenticated;
 grant execute on function public.admin_set_reservation_status(uuid, text) to authenticated;
 grant execute on function public.admin_save_pass(uuid, uuid, text, integer, integer, date, date, boolean, text) to authenticated;
+grant execute on function public.admin_list_blocked_slots(date) to authenticated;
+grant execute on function public.admin_set_block_slot(date, integer, boolean, text) to authenticated;
 
 -- =============================================================================
 --  ★★★ 관리자(도립맨님) 계정 만들기 ★★★

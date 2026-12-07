@@ -36,6 +36,58 @@
     free: '자율 훈련'
   };
 
+  /* ---- 한국 달력 빨간날 (일요일 + 법정공휴일·대체공휴일) ----
+    2026~2028년. 2026년부터 노동절(5/1)·제헌절(7/17)도 공휴일입니다.
+    값은 [달력에 보이는 짧은 이름, 전체 이름] 입니다. */
+  const KR_HOLIDAYS = {
+    '2026-12-25': ['성탄절', '성탄절'],
+    '2027-01-01': ['신정', '신정'],
+    '2027-02-06': ['설날', '설날 연큰'],
+    '2027-02-07': ['설날', '설날'],
+    '2027-02-08': ['설날', '설날 연큰'],
+    '2027-02-09': ['설날', '설날 대체공휴일'],
+    '2027-03-01': ['삼일절', '삼일절'],
+    '2027-05-01': ['노동절', '노동절'],
+    '2027-05-03': ['노동절', '노동절 대체공휴일'],
+    '2027-05-05': ['어린이날', '어린이날'],
+    '2027-05-13': ['부처님', '부처님오신날'],
+    '2027-06-06': ['현충일', '현충일'],
+    '2027-07-17': ['제헌절', '제헌절'],
+    '2027-07-19': ['제헌절', '제헌절 대체공휴일'],
+    '2027-08-15': ['광복절', '광복절'],
+    '2027-08-16': ['광복절', '광복절 대체공휴일'],
+    '2027-09-14': ['추석', '추석 연큰'],
+    '2027-09-15': ['추석', '추석'],
+    '2027-09-16': ['추석', '추석 연큰'],
+    '2027-10-03': ['개천절', '개천절'],
+    '2027-10-04': ['개천절', '개천절 대체공휴일'],
+    '2027-10-09': ['한글날', '한글날'],
+    '2027-10-11': ['한글날', '한글날 대체공휴일'],
+    '2027-12-25': ['성탄절', '성탄절'],
+    '2027-12-27': ['성탄절', '성탄절 대체공휴일'],
+    '2028-01-01': ['신정', '신정'],
+    '2028-01-26': ['설날', '설날 연큰'],
+    '2028-01-27': ['설날', '설날'],
+    '2028-01-28': ['설날', '설날 연큰'],
+    '2028-03-01': ['삼일절', '삼일절'],
+    '2028-04-12': ['선거일', '국회의원선거일'],
+    '2028-05-01': ['노동절', '노동절'],
+    '2028-05-02': ['부처님', '부처님오신날'],
+    '2028-05-05': ['어린이날', '어린이날'],
+    '2028-06-06': ['현충일', '현충일'],
+    '2028-07-17': ['제헌절', '제헌절']
+  };
+
+  function koreanHoliday(dateIso) {
+    const hit = KR_HOLIDAYS[String(dateIso || '').slice(0, 10)];
+    return hit ? { label: hit[0], name: hit[1] } : null;
+  }
+
+  /* 일요일이거나 법정공휴일·대체공휴일이면 true */
+  function isKoreanRedDay(dateIso) {
+    return weekdayOf(dateIso) === 0 || !!koreanHoliday(dateIso);
+  }
+
   const state = {
     sb: null,
     configured: false,
@@ -67,6 +119,7 @@
     adminMembers: null,
     adminPasses: null,
     adminBooked: null,
+    adminBlocks: null,
     myTried: false,
     adminError: '',
     passCtx: null,
@@ -779,15 +832,46 @@
     for (let i = 0; i < 14; i++) {
       const iso = addDaysIso(today, i);
       const dow = weekdayOf(iso);
+      const holiday = koreanHoliday(iso);
+      const red = isKoreanRedDay(iso);
       const active = state.selDate === iso;
-      const label = i === 0 ? '오늘' : (i === 1 ? '내일' : WEEKDAYS[dow]);
+      const label = i === 0 ? '오늘' : (i === 1 ? '내일' : (holiday ? holiday.label : WEEKDAYS[dow]));
+      const title = fmtLong(iso) + (holiday ? ' · ' + holiday.name : '');
       html += '<button class="date-chip' + (active ? ' is-active' : '') + (bookedDates[iso] ? ' has' : '') +
+        (red ? ' is-red-day' : '') +
         '" type="button" role="tab" aria-selected="' + (active ? 'true' : 'false') +
-        '" data-date="' + iso + '">' +
+        '" title="' + escapeHtml(title) + '" data-date="' + iso + '">' +
         '<b>' + label + '</b><strong>' + parseIso(iso).getDate() + '</strong></button>';
     }
     strip.innerHTML = html;
 
+    const activeChip = strip.querySelector('.date-chip.is-active');
+    if (activeChip && activeChip.scrollIntoView) {
+      activeChip.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+  }
+
+  /* 관리자 날짜 칩 — 오늘부터 2주 */
+  function renderAdminDateStrip() {
+    const strip = $('#adminDateStrip');
+    if (!strip) return;
+    const today = (state.overview && state.overview.today) || toIso(new Date());
+    let html = '';
+    for (let i = 0; i < 14; i++) {
+      const iso = addDaysIso(today, i);
+      const dow = weekdayOf(iso);
+      const holiday = koreanHoliday(iso);
+      const red = isKoreanRedDay(iso);
+      const active = state.adminDate === iso;
+      const label = i === 0 ? '오늘' : (i === 1 ? '내일' : (holiday ? holiday.label : WEEKDAYS[dow]));
+      const title = fmtLong(iso) + (holiday ? ' · ' + holiday.name : '');
+      html += '<button class="date-chip' + (active ? ' is-active' : '') +
+        (red ? ' is-red-day' : '') +
+        '" type="button" role="tab" aria-selected="' + (active ? 'true' : 'false') +
+        '" title="' + escapeHtml(title) + '" data-admin-date="' + iso + '">' +
+        '<b>' + label + '</b><strong>' + parseIso(iso).getDate() + '</strong></button>';
+    }
+    strip.innerHTML = html;
     const activeChip = strip.querySelector('.date-chip.is-active');
     if (activeChip && activeChip.scrollIntoView) {
       activeChip.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -833,6 +917,8 @@
         right = '<span class="slot-state">노쇼</span>';
       } else if (s.past) {
         right = '<span class="slot-state">지난 시간</span>';
+      } else if (s.blocked) {
+        right = '<span class="slot-state is-blocked">예약 불가</span>';
       } else if (!s.open) {
         right = '<span class="slot-state">' + (s.cutoff ? '예약 마감' : '마감') + '</span>';
       } else if (!hasPass) {
@@ -840,9 +926,9 @@
       } else {
         right = '<button class="slot-cta" type="button" data-book-hour="' + s.start_hour + '">예약</button>';
       }
-      const off = (s.past || !s.open) && !mine ? ' is-off' : '';
+      const off = (s.past || !s.open || s.blocked) && !mine ? ' is-off' : '';
       const mineClass = mine === 'booked' ? ' is-mine' : '';
-      return '<div class="slot-row' + off + mineClass + '">' +
+      return '<div class="slot-row' + off + (s.blocked ? ' is-blocked' : '') + mineClass + '">' +
         '<div class="slot-time">' + hh(s.start_hour) + '<span>– ' + hh(s.start_hour + duration) + '</span></div>' +
         '<div class="slot-prog">' + escapeHtml(s.label) + '</div>' +
         right +
@@ -929,6 +1015,7 @@
 
       let reason = '';
       if (!pass) reason = '사용할 수 있는 수강권이 없습니다';
+      else if (slot.blocked) reason = '예약이 막힌 시간입니다. 훈련소로 연락해 주세요';
       else if (slot.cutoff) reason = '수업 1시간 전이라 예약이 마감되었습니다';
       else if (!roomOk) reason = isTwo ? '두 시간 중 한 시간이 마감이거나 열려 있지 않습니다' : '정원이 찼습니다';
       const disabled = !!reason;
@@ -1191,6 +1278,7 @@
 
     gate.hidden = true;
     body.hidden = false;
+    if (state.adminTab === 'schedule') renderAdminDateStrip();
     switchAdminTab(state.adminTab);
     refreshPush();
   }
@@ -1228,15 +1316,22 @@
     if (list) list.innerHTML = '<p class="empty">불러오는 중입니다…</p>';
 
     try {
-      const day = await rpc('admin_day_schedule', { p_date: state.adminDate });
+      const today = (state.overview && state.overview.today) || toIso(new Date());
+      const [day, blocks] = await Promise.all([
+        rpc('admin_day_schedule', { p_date: state.adminDate }),
+        rpc('admin_list_blocked_slots', { p_from: today }).catch(() => null)
+      ]);
       if (day && day.ok) state.adminDay = day;
       else state.adminDay = null;
+      if (Array.isArray(blocks)) state.adminBlocks = blocks;
     } catch (err) {
       state.adminError = authErrorText(err);
     } finally {
       state.adminLoading = false;
     }
+    renderAdminDateStrip();
     renderAdminDay();
+    renderBlockedList();
     if (state.adminError) toast(state.adminError);
   }
 
@@ -1247,17 +1342,31 @@
     if (!list) return;
 
     const day = state.adminDay;
+    const dayBlockBtn = $('#adminBlockDayBtn');
+    const blockNote = $('#adminBlockNote');
     if (!day) {
       list.innerHTML = '';
       if (empty) { empty.hidden = false; empty.textContent = '현황을 불러오지 못했습니다.'; }
       if (summary) summary.textContent = '';
+      if (dayBlockBtn) dayBlockBtn.disabled = true;
+      if (blockNote) blockNote.textContent = '';
       return;
     }
 
     const slots = day.slots || [];
+    const blockedAll = !!day.blocked_all_day;
+    if (dayBlockBtn) {
+      dayBlockBtn.disabled = false;
+      dayBlockBtn.textContent = blockedAll ? '종일 차단 해제' : '이 날 종일 막기';
+      dayBlockBtn.classList.toggle('btn-danger', blockedAll);
+    }
+    if (blockNote) {
+      blockNote.textContent = blockedAll ? '종일 예약이 맑혀 있습니다.' : '';
+    }
     if (summary) {
       summary.innerHTML = fmtLong(day.date) + ' · <strong>' + slots.length + '타임</strong>' +
-        (day.version_label ? ' · ' + escapeHtml(day.version_label) + ' 시간표' : '');
+        (day.version_label ? ' · ' + escapeHtml(day.version_label) + ' 시간표' : '') +
+        (blockedAll ? ' · <span class="day-summary-block">종일 차단</span>' : '');
     }
 
     if (!slots.length) {
@@ -1288,21 +1397,170 @@
       }).join('');
 
       const full = Number(s.load) >= Number(s.capacity);
+      const blocked = !!s.blocked;
       const bookedIds = bookedIdsOfSlot(s);
       const attendAll = bookedIds.length
         ? '<button class="btn-mini is-ok" type="button" data-attend-all-hour="' + s.start_hour + '">전체 출석</button>'
         : '';
-      return '<div class="aslot' + (people ? '' : ' is-empty') + '">' +
+      const blockBtn = '<button class="btn-mini' + (blocked ? ' is-warn' : '') + '" type="button"' +
+        ' data-block-hour="' + s.start_hour + '"' +
+        (blocked && s.blocked_reason ? ' title="' + escapeHtml(s.blocked_reason) + '"' : '') + '>' +
+        (blocked ? '차단 해제' : '예약 막기') + '</button>';
+      return '<div class="aslot' + (people ? '' : ' is-empty') + (blocked ? ' is-blocked' : '') + '">' +
         '<div class="aslot-head">' +
           '<span class="aslot-time">' + hh(s.start_hour) + '</span>' +
-          '<span class="aslot-prog">' + escapeHtml(s.label) + '</span>' +
+          '<span class="aslot-prog' + (blocked ? ' is-blocked' : '') + '">' + escapeHtml(s.label) +
+            (blocked ? ' · 예약 막힘' : '') + '</span>' +
           '<span class="aslot-count' + (full ? ' is-full' : '') + '"><b>' + s.load + '</b> / ' + s.capacity + '명</span>' +
-          '<div class="aslot-actions">' + attendAll +
+          '<div class="aslot-actions">' + attendAll + blockBtn +
             '<button class="btn-mini" type="button" data-manual-hour="' + s.start_hour + '">+ 예약</button>' +
           '</div>' +
         '</div>' + people +
       '</div>';
     }).join('');
+  }
+
+  /* ---- 예약 막기(차단) ---- */
+  function adminBlocks() {
+    return Array.isArray(state.adminBlocks) ? state.adminBlocks : [];
+  }
+
+  function blockTimeText(hour) {
+    return (hour === null || hour === undefined || hour === '') ? '종일' : hh(hour);
+  }
+
+  function blockDayText(iso) {
+    return String(iso).slice(0, 10).replace(/-/g, '.') + ' (' + WEEKDAYS[weekdayOf(iso)] + ')';
+  }
+
+  function renderBlockedList() {
+    const list = $('#blockedList');
+    const empty = $('#blockedEmpty');
+    const count = $('#blockCount');
+    if (!list) return;
+    const rows = adminBlocks();
+    if (count) count.textContent = rows.length ? rows.length + '건' : '';
+
+    if (!rows.length) {
+      list.innerHTML = '';
+      if (empty) empty.hidden = false;
+      return;
+    }
+    if (empty) empty.hidden = true;
+
+    list.innerHTML = rows.map((b) => {
+      const allDay = b.hour === null || b.hour === undefined;
+      return '<div class="block-row' + (allDay ? ' is-allday' : '') + '">' +
+        '<div class="block-main">' +
+          '<b>' + escapeHtml(blockDayText(b.block_date)) + ' · ' + blockTimeText(b.hour) + '</b>' +
+          (b.reason ? '<span>' + escapeHtml(b.reason) + '</span>' : '') +
+        '</div>' +
+        '<button class="btn-mini is-danger" type="button" data-unblock-date="' + escapeHtml(String(b.block_date).slice(0, 10)) + '"' +
+          ' data-unblock-hour="' + (allDay ? '' : b.hour) + '">해제</button>' +
+      '</div>';
+    }).join('');
+  }
+
+  async function setAdminBlock(dateIso, hour, blocked, reason) {
+    if (!dateIso) return false;
+    try {
+      const res = await rpc('admin_set_block_slot', {
+        p_date: String(dateIso).slice(0, 10),
+        p_hour: (hour === '' || hour === null || hour === undefined) ? null : Number(hour),
+        p_blocked: !!blocked,
+        p_reason: reason || null
+      });
+      if (!res || !res.ok) {
+        toast((res && res.message) || '바꾸지 못했습니다.');
+        return false;
+      }
+      toast(res.message || (blocked ? '예약을 막았습니다.' : '차단을 해제했습니다.'));
+      return true;
+    } catch (err) {
+      toast(authErrorText(err));
+      return false;
+    }
+  }
+
+  async function toggleSlotBlock(slot) {
+    if (!slot) return;
+    const dateIso = slot.slot_date || state.adminDate;
+    if (slot.blocked) {
+      if (await setAdminBlock(dateIso, slot.start_hour, false, null)) await loadAdminDay();
+      return;
+    }
+    const people = Number(slot.load) || 0;
+    if (people > 0) {
+      const ok = await askConfirm({
+        eyebrow: '예약 막기',
+        title: hh(slot.start_hour) + ' 시간을 막을까요?',
+        body: '이미 예약 ' + people + '명이 있습니다. 예약은 그대로 두고 새 예약만 막습니다.',
+        okText: '막기',
+        danger: true
+      });
+      if (!ok) return;
+    }
+    if (await setAdminBlock(dateIso, slot.start_hour, true, slot.blocked_reason || null)) await loadAdminDay();
+  }
+
+  async function toggleDayBlock() {
+    const day = state.adminDay;
+    const dateIso = state.adminDate || (day && day.date);
+    if (!dateIso) return;
+    if (day && day.blocked_all_day) {
+      if (await setAdminBlock(dateIso, null, false, null)) await loadAdminDay();
+      return;
+    }
+    const total = ((day && day.slots) || []).reduce((n, s) => n + (Number(s.load) || 0), 0);
+    if (total > 0) {
+      const ok = await askConfirm({
+        eyebrow: '예약 막기',
+        title: fmtLong(dateIso) + '을 종일 막을까요?',
+        body: '이미 예약 ' + total + '명이 있습니다. 예약은 그대로 두고 그 날의 새 예약만 막습니다.',
+        okText: '종일 막기',
+        danger: true
+      });
+      if (!ok) return;
+    }
+    if (await setAdminBlock(dateIso, null, true, null)) await loadAdminDay();
+  }
+
+  async function submitBlockPanel() {
+    const dateEl = $('#blockDate');
+    const hourEl = $('#blockHour');
+    const reasonEl = $('#blockReason');
+    const msg = $('#blockMsg');
+    const btn = $('#blockAddBtn');
+    const dateIso = dateEl ? dateEl.value : '';
+    if (!dateIso) { setMsg(msg, '날짜를 골라 주세요.'); return; }
+    if (btn) btn.disabled = true;
+    setMsg(msg, '저장하는 중입니다…', true);
+    try {
+      const ok = await setAdminBlock(dateIso, hourEl ? hourEl.value : '', true, reasonEl ? reasonEl.value.trim() : '');
+      if (ok) {
+        setMsg(msg, '');
+        if (reasonEl) reasonEl.value = '';
+        state.adminDate = dateIso;
+        const input = $('#adminDate');
+        if (input) input.value = dateIso;
+        await loadAdminDay();
+      } else {
+        setMsg(msg, '막지 못했습니다. 다시 시도해 주세요.');
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function initBlockPanel() {
+    const hourSel = $('#blockHour');
+    if (hourSel && !hourSel.options.length) {
+      let html = '<option value="">종일</option>';
+      for (let h = 9; h <= 21; h++) html += '<option value="' + h + '">' + hh(h) + '</option>';
+      hourSel.innerHTML = html;
+    }
+    const dateEl = $('#blockDate');
+    if (dateEl && !dateEl.value) dateEl.value = toIso(new Date());
   }
 
   /* 시간대 안에서 아직 「예약」 상태인 예약 id (중복 제거) */
@@ -2142,6 +2400,33 @@
         return;
       }
 
+      const adminChip = t.closest('[data-admin-date]');
+      if (adminChip) {
+        state.adminDate = adminChip.getAttribute('data-admin-date');
+        const input = $('#adminDate');
+        if (input) input.value = state.adminDate;
+        const blockDate = $('#blockDate');
+        if (blockDate) blockDate.value = state.adminDate;
+        loadAdminDay();
+        return;
+      }
+
+      const blockHourBtn = t.closest('[data-block-hour]');
+      if (blockHourBtn) {
+        const slot = ((state.adminDay && state.adminDay.slots) || [])
+          .find((s) => Number(s.start_hour) === Number(blockHourBtn.getAttribute('data-block-hour')));
+        if (slot) toggleSlotBlock(slot);
+        return;
+      }
+
+      const unblockBtn = t.closest('[data-unblock-date]');
+      if (unblockBtn) {
+        const hour = unblockBtn.getAttribute('data-unblock-hour');
+        setAdminBlock(unblockBtn.getAttribute('data-unblock-date'), hour === '' ? null : hour, false, null)
+          .then((ok) => { if (ok) loadAdminDay(); });
+        return;
+      }
+
       const bookBtn = t.closest('[data-book-hour][data-book-program]');
       if (bookBtn) {
         if (bookBtn.disabled) return;
@@ -2199,6 +2484,8 @@
         state.adminDate = (state.overview && state.overview.today) || toIso(new Date());
         const input = $('#adminDate');
         if (input) input.value = state.adminDate;
+        const blockDate = $('#blockDate');
+        if (blockDate) blockDate.value = state.adminDate;
         loadAdminDay();
         return;
       }
@@ -2245,9 +2532,17 @@
         const v = dateInput.value;
         if (!v) return;
         state.adminDate = v;
+        const blockDate = $('#blockDate');
+        if (blockDate) blockDate.value = v;
         loadAdminDay();
       });
     }
+
+    const blockDayBtn = $('#adminBlockDayBtn');
+    if (blockDayBtn) blockDayBtn.addEventListener('click', toggleDayBlock);
+
+    const blockAddBtn = $('#blockAddBtn');
+    if (blockAddBtn) blockAddBtn.addEventListener('click', submitBlockPanel);
   }
 
   function shiftAdminDay(delta) {
@@ -2255,6 +2550,8 @@
     state.adminDate = addDaysIso(state.adminDate, delta);
     const input = $('#adminDate');
     if (input) input.value = state.adminDate;
+    const blockDate = $('#blockDate');
+    if (blockDate) blockDate.value = state.adminDate;
     loadAdminDay();
   }
 
@@ -2629,6 +2926,7 @@
     initAuthForms();
     initEvents();
     initPush();
+    initBlockPanel();
     initSupabase();
     initRouter();
     renderAll();

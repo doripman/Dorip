@@ -25,7 +25,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/DAEAM_LEE_TAE_JOON.woff2" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="styles.css?v=26" />
+<link rel="stylesheet" href="styles.css?v=27" />
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -630,9 +630,41 @@
             <button class="day-nav" type="button" id="adminNextDay" aria-label="다음 날">›</button>
             <button class="btn btn-ghost btn-sm" type="button" id="adminTodayBtn">오늘</button>
           </div>
+          <div class="date-strip" id="adminDateStrip" role="tablist" aria-label="관리 날짜"></div>
           <p class="day-summary" id="adminDaySummary"></p>
+          <div class="admin-block-bar">
+            <button class="btn btn-ghost btn-sm" type="button" id="adminBlockDayBtn">이 날 종일 막기</button>
+            <span class="admin-block-note" id="adminBlockNote"></span>
+          </div>
           <div class="admin-slot-list" id="adminSlotList"></div>
           <p class="empty" id="adminSlotEmpty" hidden>이 날은 수업이 없습니다.</p>
+
+          <section class="panel admin-block-panel">
+            <div class="panel-toolbar">
+              <h3>특정 날·시간 예약 막기</h3>
+              <span class="count" id="blockCount"></span>
+            </div>
+            <div class="form-row">
+              <label class="field">
+                <span>날짜</span>
+                <input type="date" id="blockDate" />
+              </label>
+              <label class="field">
+                <span>시간</span>
+                <select id="blockHour"></select>
+              </label>
+            </div>
+            <label class="field">
+              <span>사유 (선택)</span>
+              <input type="text" id="blockReason" maxlength="60" placeholder="예: 해부학 오프라인 수업" />
+            </label>
+            <div class="form-actions">
+              <button class="btn btn-primary btn-sm" type="button" id="blockAddBtn">막기</button>
+            </div>
+            <p class="form-msg" id="blockMsg"></p>
+            <div class="blocked-list" id="blockedList"></div>
+            <p class="empty" id="blockedEmpty" hidden>막아 둔 날·시간이 없습니다.</p>
+          </section>
         </div>
 
         <!-- 회원·수강권 -->
@@ -835,6 +867,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
 <script src="config.js?v=21"></script>
-<script src="app.js?v=23"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>
