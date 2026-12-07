@@ -1269,15 +1269,32 @@
       }).join('');
 
       const full = Number(s.load) >= Number(s.capacity);
+      const bookedIds = bookedIdsOfSlot(s);
+      const attendAll = bookedIds.length
+        ? '<button class="btn-mini is-ok" type="button" data-attend-all-hour="' + s.start_hour + '">전체 출석</button>'
+        : '';
       return '<div class="aslot' + (people ? '' : ' is-empty') + '">' +
         '<div class="aslot-head">' +
           '<span class="aslot-time">' + hh(s.start_hour) + '</span>' +
           '<span class="aslot-prog">' + escapeHtml(s.label) + '</span>' +
           '<span class="aslot-count' + (full ? ' is-full' : '') + '"><b>' + s.load + '</b> / ' + s.capacity + '명</span>' +
-          '<button class="btn-mini" type="button" data-manual-hour="' + s.start_hour + '">+ 예약</button>' +
+          '<div class="aslot-actions">' + attendAll +
+            '<button class="btn-mini" type="button" data-manual-hour="' + s.start_hour + '">+ 예약</button>' +
+          '</div>' +
         '</div>' + people +
       '</div>';
     }).join('');
+  }
+
+  /* 시간대 안에서 아직 「예약」 상태인 예약 id (중복 제거) */
+  function bookedIdsOfSlot(slot) {
+    const ids = [];
+    ((slot && slot.reservations) || []).forEach((r) => {
+      if (!r || r.status !== 'booked') return;
+      const id = String(r.id);
+      if (ids.indexOf(id) === -1) ids.push(id);
+    });
+    return ids;
   }
 
   function statusActions(r) {
@@ -1323,6 +1340,51 @@
     } catch (err) {
       toast(authErrorText(err));
     }
+  }
+
+  /* ---- 시간대 전체 출석 ---- */
+  async function attendAllInSlot(startHour) {
+    const day = state.adminDay;
+    if (!day) return;
+    const slot = (day.slots || []).find((s) => Number(s.start_hour) === Number(startHour));
+    if (!slot) return;
+
+    const ids = bookedIdsOfSlot(slot);
+    if (!ids.length) {
+      toast('출석 처리할 예약이 없습니다.');
+      return;
+    }
+
+    const ok = await askConfirm({
+      eyebrow: '전체 출석',
+      title: hh(slot.start_hour) + ' 예약 ' + ids.length + '명을 모두 출석 처리할까요?',
+      body: '아직 오지 않은 회원이 있으면 처리 후 「노쇼」로 따로 바꿔 주세요. 잘못 처리했을 때는 회원별로 「복구」를 눌러 되돌릴 수 있습니다.',
+      okText: '전체 출석'
+    });
+    if (!ok) return;
+
+    let done = 0;
+    const failed = [];
+    for (const id of ids) {
+      try {
+        const res = await rpc('admin_set_reservation_status', { p_reservation_id: id, p_status: 'attended' });
+        if (res && res.ok) done += 1;
+        else failed.push((res && res.message) || '알 수 없는 오류');
+      } catch (err) {
+        failed.push(authErrorText(err));
+      }
+    }
+
+    if (!failed.length) {
+      toast(done + '명을 출석으로 처리했습니다.');
+    } else if (done) {
+      toast(done + '명을 출석으로 처리했고, ' + failed.length + '명은 바꾸지 못했습니다. (' + failed[0] + ')');
+    } else {
+      toast('출석으로 바꾸지 못했습니다. ' + failed[0]);
+    }
+
+    await loadAdminDay();
+    if (state.adminMembers) loadAdminMembers(true);
   }
 
   /* ---- 수동 예약 ---- */
@@ -2089,6 +2151,9 @@
 
       const manual = t.closest('[data-manual-hour]');
       if (manual) { openManualSheet(manual.getAttribute('data-manual-hour')); return; }
+
+      const attendAll = t.closest('[data-attend-all-hour]');
+      if (attendAll) { attendAllInSlot(attendAll.getAttribute('data-attend-all-hour')); return; }
 
       const status = t.closest('[data-status][data-res]');
       if (status) {

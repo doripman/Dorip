@@ -888,12 +888,27 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px;
   align-items: center; padding: 11px 14px; background: var(--surface);
 }
-.aslot-time { font-size: 14px; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-.aslot-prog { font-size: 12px; color: var(--muted); font-weight: 600; min-width: 0; }
+.aslot-time { font-size: 14px; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; white-space: nowrap; }
+.aslot-prog { font-size: 12px; color: var(--muted); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aslot-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .aslot-count b { font-size: 15px; color: var(--text); font-weight: 750; }
 .aslot-count.is-full b { color: var(--danger); }
+.aslot-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: nowrap; }
 .aslot.is-empty .aperson { display: none; }
+
+/* 좁은 화면: 시간·프로그램·인원·버튼이 한 줄에 다 들어가지 않으면 버튼 줄이 아래로 내려가게 합니다. */
+@media (max-width: 430px) {
+  .aslot-head {
+    display: flex; flex-wrap: wrap; column-gap: 7px; row-gap: 6px;
+    padding: 10px 11px;
+  }
+  .aslot-time { font-size: 13.5px; }
+  .aslot-prog { flex: 1 1 auto; }
+  .aslot-count { font-size: 11.5px; margin-left: auto; }
+  .aslot-count b { font-size: 14px; }
+  .aslot-actions { flex: 0 0 auto; gap: 5px; }
+  .aslot-actions .btn-mini { min-height: 28px; padding: 4px 8px; font-size: 11px; }
+}
 
 .aperson {
   display: grid; gap: 6px; padding: 11px 14px; border-top: 1px solid var(--line);
