@@ -2348,6 +2348,90 @@
     }
   }
 
+  /* ---------------------------------------------------------------- 모바일 키보드 */
+  /* 입력칸을 누르면 올라오는 가상 키보드가 하단 탭바에 입력칸을 가리는 문제를 막습니다.
+     입력 중에는 body 에 kbd-open 을 붙여 탭바를 감추고, 입력칸을 화면 가운데로 옮깁니다. */
+  function initKeyboardAware() {
+    const FIELD_TYPES = ['text', 'email', 'password', 'search', 'tel', 'url', 'number',
+      'date', 'datetime-local', 'month', 'week', 'time'];
+
+    function isTypeField(el) {
+      if (!el || !el.tagName) return false;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA') return !el.disabled && !el.readOnly;
+      if (tag === 'SELECT') return !el.disabled;
+      if (tag !== 'INPUT') return false;
+      if (el.disabled || el.readOnly) return false;
+      return FIELD_TYPES.indexOf(String(el.type || 'text').toLowerCase()) !== -1;
+    }
+
+    let closeTimer = 0;
+    let scrollTimer = 0;
+
+    function setOpen(open) {
+      if (document.body.classList.contains('kbd-open') === open) return;
+      document.body.classList.toggle('kbd-open', open);
+    }
+
+    function viewBox() {
+      const vv = window.visualViewport;
+      if (!vv) return { top: 0, height: window.innerHeight };
+      return { top: vv.offsetTop || 0, height: vv.height };
+    }
+
+    function keepInView(el) {
+      if (!el || !el.getBoundingClientRect) return;
+      const box = el.getBoundingClientRect();
+      const view = viewBox();
+      const header = $('.site-header');
+      const headH = header ? header.offsetHeight : 58;
+      const topLimit = view.top + headH + 12;
+      const bottomLimit = view.top + view.height - 16;
+      if (box.top >= topLimit && box.bottom <= bottomLimit) return;
+      try {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      } catch (err) {
+        el.scrollIntoView();
+      }
+    }
+
+    document.addEventListener('focusin', (ev) => {
+      const el = ev.target;
+      if (!isTypeField(el)) return;
+      window.clearTimeout(closeTimer);
+      setOpen(true);
+      /* 키보드가 다 올라온 뒤에 위치를 보정합니다 */
+      window.clearTimeout(scrollTimer);
+      scrollTimer = window.setTimeout(() => {
+        if (document.activeElement === el) keepInView(el);
+      }, 260);
+    }, true);
+
+    document.addEventListener('focusout', () => {
+      window.clearTimeout(closeTimer);
+      closeTimer = window.setTimeout(() => {
+        if (!isTypeField(document.activeElement)) setOpen(false);
+      }, 140);
+    }, true);
+
+    /* iOS 는 visualViewport 높이가 줄어드는 것으로만 키보드를 알 수 있습니다.
+       (안드로이드는 화면 높이 자체가 줄어들어 비율이 그대로라 입력 포커스로 판단합니다.) */
+    const vv = window.visualViewport;
+    if (vv) {
+      const sync = () => {
+        if (vv.height < window.innerHeight * 0.78) setOpen(true);
+      };
+      vv.addEventListener('resize', sync);
+    }
+
+    /* 화면을 옮기면 입력 상태를 풀어 탭바를 되돌립니다 */
+    window.addEventListener('hashchange', () => {
+      const el = document.activeElement;
+      if (isTypeField(el) && el.blur) el.blur();
+      setOpen(false);
+    });
+  }
+
   /* ---------------------------------------------------------------- 시작 */
   function renderAll() {
     renderAccount();
@@ -2367,6 +2451,7 @@
     initTheme();
     initSiteCopy();
     initContactGuard();
+    initKeyboardAware();
     initConfirm();
     initSheets();
     initAuthForms();

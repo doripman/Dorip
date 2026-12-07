@@ -589,6 +589,19 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .form-row { display: grid; gap: 14px; }
 .form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
+/* 좁은 화면에서는 로그인 화면의 위 여백을 줄여 입력칸이 화면 안에 들어오게 합니다 */
+@media (max-width: 639px) {
+  #view-login { padding-top: 16px; padding-bottom: 8px; }
+  #view-login .view-head { gap: 6px; margin-bottom: 14px; }
+  #view-login .view-head h2 { font-size: 1.5rem; }
+  #view-login .view-head .lede { font-size: 13.5px; line-height: 1.55; }
+  #view-login .auth-panel { padding: 16px 14px; }
+  #view-login .auth-switch { margin-bottom: 14px; }
+  #view-login .form { gap: 11px; }
+  #view-login .field { gap: 5px; }
+  #view-login .field input { padding: 12px 13px; }
+}
+
 /* state panels */
 .state-panel { max-width: 460px; margin: 0 auto; text-align: center; padding: 34px 22px; }
 .state-icon { font-size: 32px; line-height: 1; margin-bottom: 14px; }
@@ -970,6 +983,19 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .bottom-icon svg { width: 21px; height: 21px; display: block; }
 .bottom-tab.is-active { color: var(--accent); }
 .bottom-tab.is-active .bottom-icon { opacity: 1; }
+
+/* ------------------------------------------------------------------ 키보드가 올라올 때 */
+/* 모바일에서 입력칸을 누르면 가상 키보드가 하단 탭바 위로 올라옵니다.
+   입력 중에는 탭바를 감추고 아래 여백도 줄여, 입력칸이 가려지지 않게 합니다. */
+body.kbd-open { padding-bottom: 0; }
+body.kbd-open .bottom-nav { display: none; }
+body.kbd-open .toast { bottom: 18px; }
+
+/* 입력칸이 헤더와 키보드 사이로 스크롤될 때 위아래 여유를 둡니다 */
+input, textarea, select {
+  scroll-margin-top: calc(var(--header-h) + 18px);
+  scroll-margin-bottom: 28px;
+}
 
 /* ------------------------------------------------------------------ toast */
 .toast {
