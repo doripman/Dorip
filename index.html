@@ -25,7 +25,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/DAEAM_LEE_TAE_JOON.woff2" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="styles.css?v=28" />
+<link rel="stylesheet" href="styles.css?v=29" />
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -584,7 +584,7 @@
       <header class="view-head">
         <p class="eyebrow">Admin</p>
         <h2>관리자</h2>
-        <p class="lede">예약 현황·회원 수강권·가이드북 영상을 관리합니다. 이 화면은 관리자 계정에만 보입니다.</p>
+        <p class="lede">예약 현황·회원 수강권·가이드북 영상과 활동 알림을 관리합니다. 이 화면은 관리자 계정에만 보입니다.</p>
       </header>
 
       <div class="panel state-panel" id="adminGate" hidden>
@@ -614,10 +614,13 @@
           </div>
         </div>
 
-        <div class="segmented segmented-3" role="tablist" aria-label="관리 항목">
+        <div class="segmented segmented-4" role="tablist" aria-label="관리 항목">
           <button class="segment is-active" type="button" role="tab" aria-selected="true" data-admin-tab="schedule">예약 현황</button>
           <button class="segment" type="button" role="tab" aria-selected="false" data-admin-tab="members">회원·수강권</button>
           <button class="segment" type="button" role="tab" aria-selected="false" data-admin-tab="videos">영상</button>
+          <button class="segment" type="button" role="tab" aria-selected="false" data-admin-tab="activity">
+            알림<span class="notif-dot" id="activityDot" aria-hidden="true" hidden></span>
+          </button>
         </div>
 
         <!-- 예약 현황 -->
@@ -718,6 +721,28 @@
             </div>
             <p class="form-msg" data-msg role="alert"></p>
           </form>
+        </div>
+
+        <!-- 활동 알림 -->
+        <div id="adminActivity" hidden>
+          <div class="panel-toolbar">
+            <h3>활동 알림 <span class="count" id="activityCount"></span></h3>
+            <button class="btn btn-ghost btn-sm" type="button" id="refreshActivityBtn">새로고침</button>
+          </div>
+          <p class="activity-unread" id="activityUnread"></p>
+
+          <div class="activity-filters" role="tablist" aria-label="알림 종류">
+            <button class="chip is-active" type="button" role="tab" aria-selected="true" data-activity-filter="all">전체</button>
+            <button class="chip" type="button" role="tab" aria-selected="false" data-activity-filter="member">가입·승인</button>
+            <button class="chip" type="button" role="tab" aria-selected="false" data-activity-filter="reservation">예약·취소</button>
+            <button class="chip" type="button" role="tab" aria-selected="false" data-activity-filter="block">예약 차단</button>
+          </div>
+
+          <ul class="activity-list" id="activityList" aria-live="polite"></ul>
+          <p class="empty" id="activityEmpty" hidden>아직 기록이 없습니다.</p>
+          <div class="activity-more">
+            <button class="btn btn-ghost btn-sm" type="button" id="activityMoreBtn" hidden>더 보기</button>
+          </div>
         </div>
       </div>
     </div>
@@ -867,6 +892,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
 <script src="config.js?v=21"></script>
-<script src="app.js?v=27"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>

@@ -122,6 +122,15 @@
     adminBlocks: null,
     myTried: false,
     adminError: '',
+    activity: [],
+    activityTotal: 0,
+    activityOffset: 0,
+    activityHasMore: false,
+    activityFilter: 'all',
+    activityLoading: false,
+    activityError: '',
+    activitySeenBefore: '',
+    activityUnread: 0,
     passCtx: null,
     nameCtx: null,
     nameSaving: false,
@@ -1281,16 +1290,17 @@
     if (state.adminTab === 'schedule') renderAdminDateStrip();
     switchAdminTab(state.adminTab);
     refreshPush();
+    refreshActivityBadge();
   }
 
   function switchAdminTab(tab) {
-    state.adminTab = ['schedule', 'members', 'videos'].indexOf(tab) === -1 ? 'schedule' : tab;
+    state.adminTab = ['schedule', 'members', 'videos', 'activity'].indexOf(tab) === -1 ? 'schedule' : tab;
     $$('[data-admin-tab]').forEach((el) => {
       const active = el.getAttribute('data-admin-tab') === state.adminTab;
       el.classList.toggle('is-active', active);
       el.setAttribute('aria-selected', active ? 'true' : 'false');
     });
-    const map = { schedule: '#adminSchedule', members: '#adminMembers', videos: '#adminVideos' };
+    const map = { schedule: '#adminSchedule', members: '#adminMembers', videos: '#adminVideos', activity: '#adminActivity' };
     Object.keys(map).forEach((key) => {
       const el = $(map[key]);
       if (el) el.hidden = key !== state.adminTab;
@@ -1304,6 +1314,7 @@
     }
     if (state.adminTab === 'members') loadAdminMembers();
     if (state.adminTab === 'videos') { loadVideos(); renderAdminVideos(); }
+    if (state.adminTab === 'activity') loadActivity(true);
   }
 
   async function loadAdminDay() {
@@ -2049,6 +2060,202 @@
     }
   }
 
+  /* ---- 활동 알림 (관리자 히스토리) ---- */
+  const ACTIVITY_SEEN_KEY = 'dorip-activity-seen';
+  const ACTIVITY_EVENTS = {
+    signup:                      { label: '가입',     tone: 'member' },
+    member_approved:             { label: '승인',     tone: 'approve' },
+    member_unapproved:           { label: '승인해제', tone: 'warn' },
+    reservation_created:         { label: '예약',     tone: 'book' },
+    reservation_proxy_created:   { label: '대리예약', tone: 'proxy' },
+    reservation_canceled:        { label: '취소',     tone: 'cancel' },
+    reservation_proxy_canceled:  { label: '취소',     tone: 'cancel' },
+    reservation_status:          { label: '출결',     tone: 'status' },
+    slot_blocked:                { label: '차단',     tone: 'block' },
+    slot_unblocked:              { label: '해제',     tone: 'unblock' }
+  };
+
+  function activityEventOf(item) {
+    const base = ACTIVITY_EVENTS[item && item.event_type] || { label: '기록', tone: 'member' };
+    if (item && item.event_type === 'reservation_status') {
+      const st = (item.metadata && item.metadata.status) || '';
+      if (st === 'attended') return { label: '출석', tone: 'ok' };
+      if (st === 'noshow') return { label: '노쇼', tone: 'warn' };
+      if (st === 'booked') return { label: '복구', tone: 'book' };
+    }
+    return base;
+  }
+
+  /* 한국 시간 기준 MM.DD HH:mm */
+  function activityStamp(iso) {
+    const d = new Date(iso);
+    if (!d || isNaN(d.getTime())) return '';
+    const k = new Date(d.getTime() + 9 * 3600 * 1000);
+    const p = (n) => String(n).padStart(2, '0');
+    return p(k.getUTCMonth() + 1) + '.' + p(k.getUTCDate()) + ' ' + p(k.getUTCHours()) + ':' + p(k.getUTCMinutes());
+  }
+
+  /* 방금 전 / 12분 전 / 3시간 전 / 2일 전 */
+  function activityAgo(iso) {
+    const d = new Date(iso);
+    if (!d || isNaN(d.getTime())) return '';
+    const diff = Math.floor((Date.now() - d.getTime()) / 1000);
+    if (diff < 0) return '방금 전';
+    if (diff < 60) return '방금 전';
+    if (diff < 3600) return Math.floor(diff / 60) + '분 전';
+    if (diff < 86400) return Math.floor(diff / 3600) + '시간 전';
+    if (diff < 86400 * 7) return Math.floor(diff / 86400) + '일 전';
+    return '';
+  }
+
+  function activitySeenAt() {
+    try { return localStorage.getItem(ACTIVITY_SEEN_KEY) || ''; } catch (e) { return ''; }
+  }
+
+  function paintActivityDot(count) {
+    const dot = $('#activityDot');
+    if (!dot) return;
+    dot.hidden = !count;
+    dot.textContent = '';
+    const tab = dot.closest('[data-admin-tab]');
+    if (tab) {
+      tab.setAttribute('aria-label', count ? '알림, 새 알림 ' + count + '개' : '알림');
+    }
+  }
+
+  function renderActivityUnread() {
+    const el = $('#activityUnread');
+    if (!el) return;
+    const n = state.activityUnread || 0;
+    el.textContent = n ? '새 알림 ' + n + '개' : '';
+    el.hidden = !n;
+  }
+
+  async function refreshActivityBadge() {
+    if (!state.sb || !isAdmin(state.profile)) return;
+    try {
+      const res = await rpc('admin_list_activity_logs', { p_category: null, p_limit: 60, p_offset: 0 });
+      const items = (res && res.items) || [];
+      const seen = activitySeenAt();
+      const seenMs = seen ? new Date(seen).getTime() : 0;
+      state.activityUnread = seenMs
+        ? items.filter((it) => new Date(it.created_at).getTime() > seenMs).length
+        : items.length;
+      paintActivityDot(state.activityUnread);
+      if (state.activityUnread) renderActivityUnread();
+    } catch (err) {
+      /* 알림 배지는 조용히 넘어갑니다 */
+    }
+  }
+
+  function setActivityFilter(value) {
+    state.activityFilter = ['all', 'member', 'reservation', 'block'].indexOf(value) === -1 ? 'all' : value;
+    $$('[data-activity-filter]').forEach((el) => {
+      const active = el.getAttribute('data-activity-filter') === state.activityFilter;
+      el.classList.toggle('is-active', active);
+      el.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    loadActivity(true);
+  }
+
+  async function loadActivity(reset) {
+    if (!state.sb || !isAdmin(state.profile)) return;
+    if (state.activityLoading) return;
+    state.activityLoading = true;
+    const pageSize = 40;
+    const list = $('#activityList');
+    const empty = $('#activityEmpty');
+    if (reset) {
+      state.activity = [];
+      state.activityOffset = 0;
+      state.activityError = '';
+      state.activitySeenBefore = activitySeenAt();
+      if (list) list.innerHTML = '<li class="activity-loading">불러오는 중입니다…</li>';
+      if (empty) empty.hidden = true;
+    }
+
+    try {
+      const category = state.activityFilter === 'all' ? null : state.activityFilter;
+      const res = await rpc('admin_list_activity_logs', {
+        p_category: category,
+        p_limit: pageSize,
+        p_offset: reset ? 0 : state.activityOffset
+      });
+      const items = (res && res.items) || [];
+      state.activityTotal = (res && res.total) || 0;
+      state.activityHasMore = !!(res && res.has_more);
+      state.activity = reset ? items : state.activity.concat(items);
+      state.activityOffset = state.activity.length;
+    } catch (err) {
+      state.activityError = authErrorText(err);
+      if (list && reset) list.innerHTML = '';
+      if (empty) {
+        empty.hidden = false;
+        empty.textContent = state.activityError;
+      }
+    } finally {
+      state.activityLoading = false;
+    }
+
+    renderActivity();
+    if (state.adminTab === 'activity') markActivitySeen();
+  }
+
+  function renderActivity() {
+    const list = $('#activityList');
+    const empty = $('#activityEmpty');
+    const more = $('#activityMoreBtn');
+    const count = $('#activityCount');
+    if (!list) return;
+
+    const items = state.activity || [];
+    if (count) count.textContent = state.activityTotal ? String(state.activityTotal) : '';
+
+    if (!items.length) {
+      list.innerHTML = '';
+      if (empty) {
+        empty.hidden = false;
+        if (!state.activityError) empty.textContent = '아직 기록이 없습니다.';
+      }
+      if (more) more.hidden = true;
+      return;
+    }
+
+    if (empty) empty.hidden = true;
+    const seenMs = state.activitySeenBefore ? new Date(state.activitySeenBefore).getTime() : 0;
+
+    list.innerHTML = items.map((item) => {
+      const ev = activityEventOf(item);
+      const isNew = !seenMs || new Date(item.created_at).getTime() > seenMs;
+      const rel = activityAgo(item.created_at);
+      return '<li class="activity-item is-' + ev.tone + (isNew ? ' is-new' : '') + '">' +
+          '<span class="activity-badge is-' + ev.tone + '">' + escapeHtml(ev.label) + '</span>' +
+          '<div class="activity-body">' +
+            '<p class="activity-summary">' + escapeHtml(item.summary || '') + '</p>' +
+            (item.detail ? '<p class="activity-detail">' + escapeHtml(item.detail) + '</p>' : '') +
+            '<p class="activity-time"><span class="activity-abs">' + escapeHtml(activityStamp(item.created_at)) + '</span>' +
+              (rel ? '<span class="activity-rel">' + escapeHtml(rel) + '</span>' : '') +
+            '</p>' +
+          '</div>' +
+        '</li>';
+    }).join('');
+
+    if (more) more.hidden = !state.activityHasMore;
+  }
+
+  function markActivitySeen() {
+    const items = state.activity || [];
+    if (!items.length) return;
+    const newest = items[0].created_at;
+    const seen = activitySeenAt();
+    if (!seen || new Date(newest).getTime() > new Date(seen).getTime()) {
+      try { localStorage.setItem(ACTIVITY_SEEN_KEY, newest); } catch (e) { /* 저장 못 하면 넘어갑니다 */ }
+    }
+    state.activityUnread = 0;
+    renderActivityUnread();
+    paintActivityDot(0);
+  }
+
   /* ---- 영상 관리 ---- */
   function renderAdminVideos() {
     const list = $('#adminVideoList');
@@ -2381,6 +2588,9 @@
       const seg = t.closest('[data-admin-tab]');
       if (seg) { switchAdminTab(seg.getAttribute('data-admin-tab')); return; }
 
+      const actFilter = t.closest('[data-activity-filter]');
+      if (actFilter) { setActivityFilter(actFilter.getAttribute('data-activity-filter')); return; }
+
       const chip = t.closest('[data-chapter]');
       if (chip) {
         state.activeChapter = chip.getAttribute('data-chapter');
@@ -2525,6 +2735,12 @@
 
     const refreshMembers = $('#refreshMembersBtn');
     if (refreshMembers) refreshMembers.addEventListener('click', () => loadAdminMembers(true));
+
+    const refreshActivity = $('#refreshActivityBtn');
+    if (refreshActivity) refreshActivity.addEventListener('click', () => { loadActivity(true); });
+
+    const activityMore = $('#activityMoreBtn');
+    if (activityMore) activityMore.addEventListener('click', () => { loadActivity(false); });
 
     const dateInput = $('#adminDate');
     if (dateInput) {
