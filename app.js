@@ -735,7 +735,7 @@
         '<div class="pass-count"><b>' + used + '</b><span>회 사용 · 총 ' + total + '회</span></div>' +
         '<div class="pass-bar"><i style="width:' + pct + '%"></i></div>' +
         '<div class="pass-meta">' +
-          (metaText ? '<span>' + metaText + '</span>' : '') +
+          '<span>' + metaText + '</span>' +
           '<span>' + escapeHtml(fmtDot(p.expires_on)) + '까지</span>' +
         '</div>' +
         (p.note ? '<div class="pass-meta"><span>' + escapeHtml(p.note) + '</span></div>' : '') +
