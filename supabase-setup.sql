@@ -741,7 +741,7 @@ begin
     return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', '다른 회원 대신 예약할 권한이 없습니다.');
   end if;
 
-  -- 도립맨님이 승인한 회원(또는 관리자)만 예약할 수 있습니다.
+  -- 승인된 회원(또는 관리자)만 예약할 수 있습니다.
   select p.approved into v_approved
     from public.profiles p
    where p.id = v_target;
@@ -784,7 +784,7 @@ begin
   -- 회원은 수업 시작 1시간 전까지만 예약 (관리자는 1시간 이내라도 대신 예약할 수 있음)
   if not public.is_admin() and v_start_at - interval '1 hour' <= now() then
     return jsonb_build_object('ok', false, 'code', 'cutoff',
-      'message', '수업 1시간 전부터는 예약할 수 없습니다. 도립맨님께 연락해 주세요.');
+      'message', '수업 1시간 전부터는 예약할 수 없습니다. 훈련소로 연락해 주세요.');
   end if;
 
   v_version := public.schedule_version_for(p_date);
@@ -939,7 +939,7 @@ begin
   v_start := public.slot_start_at(v_row.slot_date, v_row.start_hour);
   if v_start - interval '2 hours' <= now() then
     return jsonb_build_object('ok', false, 'code', 'too_late',
-      'message', '수업 2시간 전부터는 취소할 수 없습니다. 도립맨님께 연락해 주세요.');
+      'message', '수업 2시간 전부터는 취소할 수 없습니다. 훈련소로 연락해 주세요.');
   end if;
 
   update public.reservations
