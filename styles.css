@@ -447,8 +447,10 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .sched-slot.sched-hb::before { background: var(--accent); }
 .sched-slot.sched-yoga::before { background: var(--ok); }
 .sched-slot.sched-free::before { background: var(--faint); }
+.sched-slot.sched-hb { color: var(--accent); }
 .sched-slot.sched-yoga { color: var(--ok); }
 .sched-slot b { font-weight: 700; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.sched-slot.sched-hb b { color: var(--accent); }
 .sched-slot.sched-yoga b { color: var(--ok); }
 .sched-off { color: var(--faint); font-size: 12px; }
 
