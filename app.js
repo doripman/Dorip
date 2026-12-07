@@ -1410,7 +1410,7 @@
         '<div class="aslot-head">' +
           '<span class="aslot-time">' + hh(s.start_hour) + '</span>' +
           '<span class="aslot-prog' + (blocked ? ' is-blocked' : '') + '">' + escapeHtml(s.label) +
-            (blocked ? ' · 예약 막힘' : '') + '</span>' +
+            (blocked ? ' · 막힘' : '') + '</span>' +
           '<span class="aslot-count' + (full ? ' is-full' : '') + '"><b>' + s.load + '</b> / ' + s.capacity + '명</span>' +
           '<div class="aslot-actions">' + attendAll + blockBtn +
             '<button class="btn-mini" type="button" data-manual-hour="' + s.start_hour + '">+ 예약</button>' +

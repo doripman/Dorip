@@ -942,9 +942,6 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .block-main b { font-size: 13.5px; font-weight: 750; letter-spacing: -0.01em; }
 .block-main span { font-size: 11.5px; color: var(--muted); }
 
-@media (max-width: 430px) {
-  .aslot-actions { flex-wrap: wrap; }
-}
 
 .aperson {
   display: grid; gap: 6px; padding: 11px 14px; border-top: 1px solid var(--line);
