@@ -596,6 +596,7 @@
         else if (state.route === 'my') loadMyData();
       }
       if (isAdmin(state.profile) && state.route === 'admin') loadAdminDay();
+      if (isAdmin(state.profile)) refreshActivityBadge();
     }
   }
 
@@ -628,6 +629,14 @@
       const el = document.getElementById(id);
       if (el) el.hidden = !admin;
     });
+    const bell = $('#activityBell');
+    if (bell) bell.hidden = !admin;
+    const nav = $('.bottom-nav');
+    if (nav) nav.classList.toggle('is-admin', admin);
+    if (!admin) {
+      const dlg = $('#activitySheet');
+      if (dlg && dlg.open) dlg.close();
+    }
   }
 
   /* ---------------------------------------------------------------- 로그인 화면 */
@@ -696,7 +705,7 @@
 
     if (!state.configured) {
       myGate('연결 설정이 필요합니다', 'config.js의 Supabase 연결 정보를 채우면 예약 기능이 켜집니다.',
-        '<a class="btn btn-ghost" href="#/">소개로 가기</a>');
+        '<a class="btn btn-ghost" href="#/">홈으로 가기</a>');
       return;
     }
     if (!state.authChecked) { myGate('확인 중입니다', '로그인 상태를 확인하고 있습니다.'); return; }
@@ -1294,13 +1303,13 @@
   }
 
   function switchAdminTab(tab) {
-    state.adminTab = ['schedule', 'members', 'videos', 'activity'].indexOf(tab) === -1 ? 'schedule' : tab;
+    state.adminTab = ['schedule', 'members', 'videos'].indexOf(tab) === -1 ? 'schedule' : tab;
     $$('[data-admin-tab]').forEach((el) => {
       const active = el.getAttribute('data-admin-tab') === state.adminTab;
       el.classList.toggle('is-active', active);
       el.setAttribute('aria-selected', active ? 'true' : 'false');
     });
-    const map = { schedule: '#adminSchedule', members: '#adminMembers', videos: '#adminVideos', activity: '#adminActivity' };
+    const map = { schedule: '#adminSchedule', members: '#adminMembers', videos: '#adminVideos' };
     Object.keys(map).forEach((key) => {
       const el = $(map[key]);
       if (el) el.hidden = key !== state.adminTab;
@@ -1314,7 +1323,6 @@
     }
     if (state.adminTab === 'members') loadAdminMembers();
     if (state.adminTab === 'videos') { loadVideos(); renderAdminVideos(); }
-    if (state.adminTab === 'activity') loadActivity(true);
   }
 
   async function loadAdminDay() {
@@ -2117,6 +2125,11 @@
     if (!dot) return;
     dot.hidden = !count;
     dot.textContent = '';
+    const bell = dot.closest('#activityBell');
+    if (bell) {
+      bell.classList.toggle('has-new', !!count);
+      bell.setAttribute('aria-label', count ? '활동 알림, 새 알림 ' + count + '개' : '활동 알림');
+    }
     const tab = dot.closest('[data-admin-tab]');
     if (tab) {
       tab.setAttribute('aria-label', count ? '알림, 새 알림 ' + count + '개' : '알림');
@@ -2198,7 +2211,7 @@
     }
 
     renderActivity();
-    if (state.adminTab === 'activity') markActivitySeen();
+    if (activitySheetOpen()) markActivitySeen();
   }
 
   function renderActivity() {
@@ -2254,6 +2267,18 @@
     state.activityUnread = 0;
     renderActivityUnread();
     paintActivityDot(0);
+  }
+
+  function activitySheetOpen() {
+    const dlg = $('#activitySheet');
+    return !!(dlg && dlg.open);
+  }
+
+  function openActivitySheet() {
+    const dlg = $('#activitySheet');
+    if (!dlg) return;
+    openDialog(dlg);
+    loadActivity(true);
   }
 
   /* ---- 영상 관리 ---- */
@@ -2434,7 +2459,7 @@
   }
 
   function initSheets() {
-    ['bookSheet', 'cancelSheet', 'manualSheet', 'passSheet', 'nameSheet'].forEach((id) => {
+    ['bookSheet', 'cancelSheet', 'manualSheet', 'passSheet', 'nameSheet', 'activitySheet'].forEach((id) => {
       const dlg = document.getElementById(id);
       if (!dlg) return;
       dlg.addEventListener('click', (ev) => {
@@ -2738,6 +2763,9 @@
 
     const refreshActivity = $('#refreshActivityBtn');
     if (refreshActivity) refreshActivity.addEventListener('click', () => { loadActivity(true); });
+
+    const activityBell = $('#activityBell');
+    if (activityBell) activityBell.addEventListener('click', openActivitySheet);
 
     const activityMore = $('#activityMoreBtn');
     if (activityMore) activityMore.addEventListener('click', () => { loadActivity(false); });
