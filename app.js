@@ -813,7 +813,7 @@
       } else if (s.past) {
         right = '<span class="slot-state">지난 시간</span>';
       } else if (!s.open) {
-        right = '<span class="slot-state">마감</span>';
+        right = '<span class="slot-state">' + (s.cutoff ? '예약 마감' : '마감') + '</span>';
       } else if (!hasPass) {
         right = '<span class="slot-state">수강권 없음</span>';
       } else {
@@ -908,6 +908,7 @@
 
       let reason = '';
       if (!pass) reason = '사용할 수 있는 수강권이 없습니다';
+      else if (slot.cutoff) reason = '수업 1시간 전이라 예약이 마감되었습니다';
       else if (!roomOk) reason = isTwo ? '두 시간 중 한 시간이 마감이거나 열려 있지 않습니다' : '정원이 찼습니다';
       const disabled = !!reason;
       if (!disabled) any = true;
@@ -1351,7 +1352,7 @@
       sel.innerHTML = '<option value="">회원을 골라 주세요</option>' + members.map((m) => {
         const ps = passesOf(m.id);
         const summary = ps.length
-          ? ps.map((p) => (PROGRAM_LABEL[p.program_type] || p.program_type) + ' ' + (Number(p.used_sessions) || 0) + '/' + p.total_sessions + '회').join(' / ')
+          ? ps.map((p) => (PROGRAM_LABEL[p.program_type] || p.program_type) + ' 사용 ' + (Number(p.used_sessions) || 0) + '/' + p.total_sessions + '회').join(' / ')
           : '수강권 없음';
         return '<option value="' + escapeHtml(m.id) + '">' + escapeHtml((m.name || m.email || '회원') + ' · ' + summary) + '</option>';
       }).join('');
@@ -1464,7 +1465,7 @@
             const cls = (!p.active || expired) ? '' : 'is-accent';
             const booked = passBooked(p);
             return '<span class="badge ' + cls + '">' + escapeHtml(PROGRAM_LABEL[p.program_type] || p.program_type) +
-              ' ' + (Number(p.used_sessions) || 0) + '/' + p.total_sessions + '회' +
+              ' 사용 ' + (Number(p.used_sessions) || 0) + '/' + p.total_sessions + '회' +
               (booked ? ' · 예약 ' + booked : '') +
               (expired ? ' · 만료' : (!p.active ? ' · 정지' : '')) + '</span>';
           }).join('')

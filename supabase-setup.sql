@@ -637,7 +637,11 @@ begin
                'label', k.label_ko,
                'capacity', k.capacity,
                'past', (public.slot_start_at(d.dt::date, s.start_hour) <= now()),
-               'open', (public.slot_load(d.dt::date, s.start_hour, s.slot_kind) < k.capacity),
+               'cutoff', (not public.is_admin()
+                          and public.slot_start_at(d.dt::date, s.start_hour) - interval '1 hour' <= now()),
+               'open', ((public.slot_load(d.dt::date, s.start_hour, s.slot_kind) < k.capacity)
+                        and (public.is_admin()
+                             or public.slot_start_at(d.dt::date, s.start_hour) - interval '1 hour' > now())),
                'open_120', case when s.slot_kind = 'hb' then (
                    exists (
                      select 1 from public.schedule_slots s2
@@ -648,6 +652,8 @@ begin
                    )
                    and public.slot_load(d.dt::date, s.start_hour + 1, 'hb') < k.capacity
                    and public.slot_load(d.dt::date, s.start_hour, 'hb') < k.capacity
+                   and (public.is_admin()
+                        or public.slot_start_at(d.dt::date, s.start_hour) - interval '1 hour' > now())
                  ) else null end,
                'my_status', (
                    select r.status
@@ -687,6 +693,7 @@ $$;
 --    지켜야 하는 규칙 (여기서 강제)
 --      · 오늘부터 14일(2주) 안의 날짜만
 --      · 이미 지난 시간은 안 됨
+--      · 회원은 수업 시작 1시간 전까지만 (관리자는 예외)
 --      · 그 날 그 시간에 열린 칸이어야 함
 --      · 120분은 두 시간이 연속으로 열려 있고, 두 시간 모두 정원이 남아야 함
 --      · 수강권 프로그램과 시간 칸이 맞아야 함
@@ -759,6 +766,12 @@ begin
   v_start_at := public.slot_start_at(p_date, p_start_hour);
   if v_start_at <= now() then
     return jsonb_build_object('ok', false, 'code', 'past', 'message', '이미 지난 시간입니다.');
+  end if;
+
+  -- 회원은 수업 시작 1시간 전까지만 예약 (관리자는 1시간 이내라도 대신 예약할 수 있음)
+  if not public.is_admin() and v_start_at - interval '1 hour' <= now() then
+    return jsonb_build_object('ok', false, 'code', 'cutoff',
+      'message', '수업 1시간 전부터는 예약할 수 없습니다. 도립맨님께 연락해 주세요.');
   end if;
 
   v_version := public.schedule_version_for(p_date);
