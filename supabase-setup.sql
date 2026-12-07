@@ -696,9 +696,12 @@ $$;
 --      · 회원은 수업 시작 1시간 전까지만 (관리자는 예외)
 --      · 그 날 그 시간에 열린 칸이어야 함
 --      · 120분은 두 시간이 연속으로 열려 있고, 두 시간 모두 정원이 남아야 함
+--      · 승인된 회원만 예약할 수 있음(관리자 포함)
 --      · 수강권 프로그램과 시간 칸이 맞아야 함
+--      · 수강권 만료일이 지난 날짜는 예약할 수 없음
 --      · 같은 시간 중복 예약 금지
 --      · 정원(한 시간 기준) 초과 금지
+--      · 같은 수강권으로 동시에 여러 건이 들어와도 회차를 넘기지 않음(수강권 단위 잠금)
 --      · 관리자는 다른 회원 대신 예약할 수 있음
 create or replace function public.book_slot(
   p_date         date,
@@ -721,6 +724,7 @@ declare
   v_duration integer;
   v_capacity integer;
   v_version  bigint;
+  v_approved boolean;
   v_pass     public.passes%rowtype;
   v_booked   integer := 0;
   v_hour     integer;
@@ -735,6 +739,15 @@ begin
   v_target := coalesce(p_user_id, v_actor);
   if v_target <> v_actor and not public.is_admin() then
     return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', '다른 회원 대신 예약할 권한이 없습니다.');
+  end if;
+
+  -- 도립맨님이 승인한 회원(또는 관리자)만 예약할 수 있습니다.
+  select p.approved into v_approved
+    from public.profiles p
+   where p.id = v_target;
+
+  if v_approved is not true then
+    return jsonb_build_object('ok', false, 'code', 'unapproved', 'message', '승인된 회원만 예약할 수 있습니다.');
   end if;
 
   if p_start_hour is null or p_start_hour < 0 or p_start_hour > 23 then
@@ -813,7 +826,7 @@ begin
      where pa.user_id = v_target
        and pa.program_type = p_program_type
        and pa.active
-       and pa.expires_on >= v_today
+       and pa.expires_on >= p_date
        and (pa.total_sessions - pa.used_sessions - coalesce((
               select count(*)::integer from public.reservations r
                where r.pass_id = pa.id and r.status = 'booked'), 0)) > 0
@@ -833,6 +846,15 @@ begin
   if v_pass.expires_on < v_today then
     return jsonb_build_object('ok', false, 'code', 'pass_expired', 'message', '유효기간이 지난 수강권입니다.');
   end if;
+  if p_date > v_pass.expires_on then
+    return jsonb_build_object('ok', false, 'code', 'pass_expired_on_date',
+      'message', '예약하려는 날짜가 수강권 만료일을 지났습니다.');
+  end if;
+
+  -- 같은 수강권으로 예약이 동시에 여러 건 들어와도 회차를 넘기지 않도록,
+  -- 잔여 회차 확인·중복 확인·정원 잠금보다 먼저 수강권 단위로 잠급니다.
+  perform pg_advisory_xact_lock(
+    hashtextextended('dorip-pass:' || v_pass.id::text, 0));
 
   select count(*)::integer into v_booked
     from public.reservations r
@@ -897,6 +919,10 @@ declare
 begin
   if v_actor is null then
     return jsonb_build_object('ok', false, 'code', 'auth', 'message', '로그인이 필요합니다.');
+  end if;
+
+  if not public.is_admin() and not public.is_approved_member() then
+    return jsonb_build_object('ok', false, 'code', 'unapproved', 'message', '승인된 회원만 예약을 취소할 수 있습니다.');
   end if;
 
   select * into v_row from public.reservations where id = p_reservation_id for update;
@@ -1265,13 +1291,28 @@ grant select on public.schedule_slots to authenticated;
 grant select on public.passes to authenticated;
 grant select on public.reservations to authenticated;
 
-revoke all on function public.get_my_overview() from public;
-revoke all on function public.get_booking_schedule(date, integer) from public;
-revoke all on function public.book_slot(date, integer, text, uuid, uuid) from public;
-revoke all on function public.cancel_my_reservation(uuid) from public;
-revoke all on function public.admin_day_schedule(date) from public;
-revoke all on function public.admin_set_reservation_status(uuid, text) from public;
-revoke all on function public.admin_save_pass(uuid, uuid, text, integer, integer, date, date, boolean, text) from public;
+-- 내부 도우미 함수·트리거 함수는 앱(anon·authenticated)에서 직접 부를 수 없게 막습니다.
+-- (security definer 함수 안에서 부르는 것은 함수 소유자 권한이라 그대로 동작합니다)
+revoke all on function public.kst_today() from public, anon, authenticated;
+revoke all on function public.slot_start_at(date, integer) from public, anon, authenticated;
+revoke all on function public.schedule_version_for(date) from public, anon, authenticated;
+revoke all on function public.slot_load(date, integer, text) from public, anon, authenticated;
+revoke all on function public.pass_remaining(uuid) from public, anon, authenticated;
+revoke all on function public.is_admin() from public, anon;              -- 필요한 아래 grant 에서 authenticated 만 허용
+revoke all on function public.is_approved_member() from public, anon;   -- 같은 이유
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+revoke all on function public.guard_profile_privileges() from public, anon, authenticated;
+revoke all on function public.sync_pass_usage() from public, anon, authenticated;
+revoke all on function public.touch_updated_at() from public, anon, authenticated;
+
+-- 회원용·관리자용 함수도 로그인한 회원만 부를 수 있습니다.
+revoke all on function public.get_my_overview() from public, anon;
+revoke all on function public.get_booking_schedule(date, integer) from public, anon;
+revoke all on function public.book_slot(date, integer, text, uuid, uuid) from public, anon;
+revoke all on function public.cancel_my_reservation(uuid) from public, anon;
+revoke all on function public.admin_day_schedule(date) from public, anon;
+revoke all on function public.admin_set_reservation_status(uuid, text) from public, anon;
+revoke all on function public.admin_save_pass(uuid, uuid, text, integer, integer, date, date, boolean, text) from public, anon;
 
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.is_approved_member() to authenticated;
@@ -1475,6 +1516,9 @@ drop trigger if exists reservations_push_notify on public.reservations;
 create trigger reservations_push_notify
   after insert or update of status or delete on public.reservations
   for each row execute function public.notify_reservation_push();
+
+-- 알림 트리거 함수도 앱에서 직접 부를 수 없게 막습니다.
+revoke all on function public.notify_reservation_push() from public, anon, authenticated;
 
 -- 14-4) 확인용 -----------------------------------------------------------------
 -- select * from public.push_subscriptions order by created_at desc;      -- 관리자 기기 구독

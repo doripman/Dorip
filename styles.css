@@ -179,6 +179,7 @@ html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   background:
     radial-gradient(1200px 520px at 78% -12%, var(--glow-1), transparent 62%),
     radial-gradient(900px 480px at 6% 8%, var(--glow-2), transparent 58%),
@@ -191,7 +192,10 @@ body {
   letter-spacing: -0.01em;
   word-break: keep-all;
   overflow-wrap: break-word;
-  padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  /* html·body 에는 overflow-x: hidden 을 두지 않습니다. iOS 사파리에서 그 값이
+     position: fixed 기준(scroll container)을 바꿔 하단 탭바가 스크롤을 따라 움직입니다.
+     가로 넘침은 각 영역의 자체 스크롤(.chips 등)에 맡깁니다. */
+  padding-bottom: calc(var(--nav-h) + max(6px, env(safe-area-inset-bottom)));
   -webkit-font-smoothing: antialiased;
   transition: background-color .2s ease, color .2s ease;
 }
@@ -224,6 +228,9 @@ img { max-width: 100%; display: block; }
   backdrop-filter: saturate(140%) blur(14px);
   -webkit-backdrop-filter: saturate(140%) blur(14px);
   border-bottom: 1px solid var(--line);
+  /* iOS 스크롤 중 헤더가 흔들리지 않도록 자체 합성 레이어로 올립니다 */
+  -webkit-transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0);
 }
 .header-inner {
   min-height: var(--header-h);
@@ -972,7 +979,14 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-top: 1px solid var(--line);
-  padding-bottom: env(safe-area-inset-bottom);
+  /* 홈 화면 웹앱·사파리에서 스크롤·바운스 때 탭바가 따라 움직이거나 아래로 잘리지 않도록
+     별도 GPU 레이어로 고정하고, 홈 인디케이터 영역만큼 안쪽 여백을 둡니다. */
+  -webkit-transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  will-change: transform;
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
 }
 .bottom-tab {
   display: grid; place-items: center; gap: 3px; padding: 9px 4px 8px;
@@ -999,7 +1013,7 @@ input, textarea, select {
 
 /* ------------------------------------------------------------------ toast */
 .toast {
-  position: fixed; left: 50%; bottom: calc(var(--nav-h) + 18px + env(safe-area-inset-bottom));
+  position: fixed; left: 50%; bottom: calc(var(--nav-h) + 18px + max(6px, env(safe-area-inset-bottom)));
   transform: translate(-50%, 14px); z-index: 120;
   max-width: min(420px, calc(100vw - 32px));
   padding: 12px 18px; border-radius: 12px;
