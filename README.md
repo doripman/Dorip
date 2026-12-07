@@ -13,8 +13,9 @@ Supabase로 로그인 · 회원 승인 · **수강권 · 수업 예약** · 가�
 | `styles.css` | 디자인 (모바일 우선, 라이트·다크 지원, 앰버 포인트) |
 | `app.js` | 로그인 · 예약 · 수강권 · 관리자 기능 |
 | `config.js` | **사람이 고치는 유일한 파일.** Supabase 키, 주소, 문의 링크 |
-| `supabase-setup.sql` | Supabase에서 한 번 실행하는 DB 설정 (표·보안 규칙·예약 규칙·예약 알림) |
+| `supabase-setup.sql` | Supabase에서 한 번 실행하는 DB 설정 (표·보안 규칙·예약 규칙·예약 알림·캘린더 연동) |
 | `supabase/functions/send-reservation-push/` | 예약·취소를 웹 푸시로 보내는 Supabase Edge Function 소스 |
+| `supabase/apps-script/Code.gs` | 예약을 구글 캘린더에 등록·삭제하는 Apps Script 웹앱 소스 (비밀값은 해시만) |
 | `manifest.webmanifest` · `sw.js` · `icons/` | 홈 화면에 앱처럼 설치하기(PWA) |
 | `README.md` | 이 문서 |
 
@@ -152,7 +153,18 @@ on conflict (version_id, weekday, start_hour) do update set slot_kind = excluded
 
 > 웹훅 비밀값은 `private_config` 표에 DB가 무작위로 만들어 두고, 같은 값을 Edge Function 시크릿에 넣어 둡니다. 저장소에는 남지 않습니다.
 
-## 10. 참고
+## 10. 예약 → 구글 캘린더 자동 등록
+
+회원이 앱에서 예약하면 `jasonasa3172@gmail.com` 의 기본 구글 캘린더에 일정이 바로 생기고,
+예약을 취소하면 그 일정이 바로 지워집니다. (제목: `전민규님 60 2/10`, `이은택님 120 10/10`, `윤희서님 도립요가 1/1`)
+
+- DB: `reservations` 트리거 `reservations_calendar_sync` → `pg_net` → Apps Script 웹앱
+- 캘린더 작업: Apps Script `supabase/apps-script/Code.gs` (`CalendarApp`), 일정에는 `doripReservationId` 태그를 남겨 취소할 때 찾아 지웁니다.
+- 비밀값: Apps Script 코드에는 비밀값의 SHA-256 해시만 있고, 실제 값은 Supabase `private_config` 에만 있습니다.
+- 배포: Apps Script 편집기에서 `배포 → 새 배포 → 웹앱`, 실행 계정 **나**, 액세스 권한 **모든 사용자**.
+- 확인: `select id, status_code, left(content, 300) from net._http_response order by id desc limit 5;`
+
+## 11. 참고
 
 - 회원 비밀번호는 Supabase가 암호화해 보관하며, 사이트에는 저장되지 않습니다.
 - 예약 확정·수업 전 알림은 사이트 안에서 확인하는 방식이고, **관리자에게 오는 예약·취소 알림만** 웹 푸시로 발송합니다.

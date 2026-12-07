@@ -12,6 +12,7 @@
 --      관리자용 함수: 하루 전체 현황, 출석/노쇼/취소 처리, 수강권 저장
 --   5. 보안 규칙(RLS) — 회원은 자기 것만, 남의 예약·인원수는 절대 조회 불가
 --   6. 관리자 예약 알림(웹 푸시) — push_subscriptions, 예약·취소 트리거 (14번)
+--   7. 예약 → 구글 캘린더 자동 등록·삭제 — reservations_calendar_sync 트리거 (15번)
 -- =============================================================================
 
 create extension if not exists pgcrypto;
@@ -1524,3 +1525,166 @@ revoke all on function public.notify_reservation_push() from public, anon, authe
 -- select * from public.push_subscriptions order by created_at desc;      -- 관리자 기기 구독
 -- select key, (value is not null) as has_value from public.private_config; -- 웹훅 비밀값 존재 여부
 -- select status_code, content from net._http_response order by created desc limit 5; -- 최근 호출 결과
+
+-- =============================================================================
+-- 15) 예약 → 구글 캘린더 실시간 연동
+--    회원이 예약을 새로 넣으면 jasonasa3172@gmail.com 의 기본 캘린더에
+--    '{이름}님 {프로그램} {회차}/{총회차}' 일정이 자동으로 생기고,
+--    예약을 취소하거나 예약 줄을 지우면 그 일정이 자동으로 지워집니다.
+--
+--    흐름
+--      reservations 에 INSERT / status='booked' UPDATE / status='canceled' UPDATE / DELETE
+--        → 트리거 public.sync_reservation_calendar()
+--        → pg_net 으로 Google Apps Script 웹앱(doPost) 호출
+--        → CalendarApp 이 일정 생성·삭제, 일정에는 doripReservationId 태그를 남김
+--
+--    필요한 설정
+--      1. Apps Script 프로젝트 배포 (저장소 supabase/apps-script/Code.gs)
+--         실행 계정: 나, 액세스 권한: 모든 사용자
+--      2. 아래 private_config 두 값
+--           calendar_function_url   ← 배포한 웹앱 주소 (.../exec)
+--           calendar_webhook_secret ← Apps Script 의 SECRET_SHA256 과 짝이 되는 비밀값
+--         비밀값의 SHA-256 해시만 Apps Script 코드에 들어가고, 실제 값은 여기 DB에만 둡니다.
+--         (저장소에는 실제 비밀값을 절대 넣지 않습니다)
+--      3. 아래 SQL 실행
+--    여러 번 실행해도 안전합니다.
+-- =============================================================================
+
+insert into public.private_config (key, value)
+values
+  ('calendar_function_url', 'https://script.google.com/macros/s/AKfycbx2HBMZEHqc0lL5sgZ6PJQ90wiCxwb2nzDdzXF8wW8d9Jc9vksUuQkkvW0ZgKAHyzIz/exec'),
+  -- 아래 값은 비밀번호와 같습니다. 실제로는 DB에서 무작위로 만들고,
+  -- 그 값의 SHA-256 을 Apps Script 의 SECRET_SHA256 에 넣습니다.
+  ('calendar_webhook_secret', encode(gen_random_bytes(32), 'hex'))
+on conflict (key) do nothing;
+
+create or replace function public.sync_reservation_calendar()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, net, extensions
+as $$
+declare
+  v_row    public.reservations%rowtype;
+  v_action text;
+  v_name   text;
+  v_abbr   text;
+  v_total  integer;
+  v_index  integer;
+  v_url    text;
+  v_secret text;
+  v_title  text;
+  v_start  text;
+  v_end    text;
+  v_body   jsonb;
+begin
+  -- 어떤 변화가 캘린더에 반영되어야 하는지 고릅니다.
+  if tg_op = 'INSERT' then
+    if new.status <> 'booked' then
+      return new;
+    end if;
+    v_row    := new;
+    v_action := 'create';
+  elsif tg_op = 'UPDATE' then
+    if new.status = 'booked' and old.status <> 'booked' then
+      v_row    := new;
+      v_action := 'create';
+    elsif new.status = 'canceled' and old.status <> 'canceled' then
+      v_row    := new;
+      v_action := 'delete';
+    else
+      -- 출석·노쇼 표시, 메모 변경 등은 캘린더를 건드리지 않습니다.
+      return new;
+    end if;
+  else
+    -- 이미 취소하면서 지운 예약은 캘린더에서도 이미 지워졌습니다.
+    if old.status = 'canceled' then
+      return old;
+    end if;
+    v_row    := old;
+    v_action := 'delete';
+  end if;
+
+  select c.value into v_url    from public.private_config c where c.key = 'calendar_function_url';
+  select c.value into v_secret from public.private_config c where c.key = 'calendar_webhook_secret';
+
+  if v_url is null or v_url = '' or v_secret is null or v_secret = '' then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+
+  select coalesce(nullif(p.name, ''), split_part(coalesce(p.email, ''), '@', 1), '회원')
+    into v_name
+    from public.profiles p
+   where p.id = v_row.user_id;
+
+  v_abbr := case v_row.program_type
+              when '60'   then '60'
+              when '120'  then '120'
+              when 'yoga' then '도립요가'
+              when 'free' then '자율'
+              else coalesce((select ps.label_ko from public.program_settings ps
+                              where ps.program_type = v_row.program_type), '수업')
+            end;
+
+  select pa.total_sessions into v_total
+    from public.passes pa
+   where pa.id = v_row.pass_id;
+  v_total := coalesce(v_total, 1);
+
+  -- 회차 = 같은 수강권에서 이 예약까지 몇 번째인지 (취소된 회차는 빼고 셉니다)
+  if v_row.pass_id is not null then
+    select count(*)::integer into v_index
+      from public.reservations y
+     where y.pass_id = v_row.pass_id
+       and y.status <> 'canceled'
+       and (y.slot_date, y.start_hour) <= (v_row.slot_date, v_row.start_hour);
+  end if;
+  if v_index is null or v_index < 1 then
+    v_index := 1;
+  end if;
+
+  v_title := format('%s님 %s %s/%s', coalesce(v_name, '회원'), v_abbr, v_index, v_total);
+
+  v_start := to_char(v_row.slot_date + make_interval(hours => v_row.start_hour),
+                     'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00';
+  v_end   := to_char(v_row.slot_date + make_interval(hours => v_row.start_hour + v_row.duration_hours),
+                     'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00';
+
+  v_body := jsonb_build_object(
+    'secret',         v_secret,
+    'action',         v_action,
+    'reservation_id', v_row.id,
+    'title',          v_title,
+    'start',          v_start,
+    'end',            v_end,
+    'slot_date',      v_row.slot_date,
+    'description',    '도립 물구나무 훈련소 · 웹앱 예약 자동 등록'
+  );
+
+  -- 캘린더 연동이 실패해도 예약·취소 자체는 그대로 저장되게 합니다.
+  begin
+    perform net.http_post(
+      url    := v_url,
+      body   := v_body,
+      headers := jsonb_build_object('Content-Type', 'application/json'),
+      timeout_milliseconds := 8000
+    );
+  exception when others then
+    raise warning 'sync_reservation_calendar 호출 실패: %', sqlerrm;
+  end;
+
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$;
+
+drop trigger if exists reservations_calendar_sync on public.reservations;
+create trigger reservations_calendar_sync
+  after insert or update of status or delete on public.reservations
+  for each row execute function public.sync_reservation_calendar();
+
+revoke all on function public.sync_reservation_calendar() from public, anon, authenticated;
+
+-- 15-1) 확인용 -----------------------------------------------------------------
+-- select key, (value <> '') as has_value from public.private_config where key like 'calendar%';
+-- select id, status_code, left(content, 300) as content, error_msg
+--   from net._http_response order by id desc limit 5;   -- 최근 캘린더 연동 호출 결과
