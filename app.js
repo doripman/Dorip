@@ -293,8 +293,9 @@
   /* ---------------------------------------------------------------- 라우팅 */
   const VALID_ROUTES = { home: 1, login: 1, my: 1, guide: 1, admin: 1 };
 
-  function routeFromHash() {
-    const h = (location.hash || '').replace(/^#\/?/, '').split('?')[0];
+  function routeFromHash(hashValue) {
+    const h = (hashValue == null ? (location.hash || '') : String(hashValue))
+      .replace(/^[^#]*/, '').replace(/^#\/?/, '').split('?')[0];
     if (h.indexOf('pricing') === 0) return 'home';
     return VALID_ROUTES[h] ? h : 'home';
   }
@@ -321,6 +322,24 @@
   }
 
   function initRouter() {
+    /* 하단 탭바: 지금 보고 있는 탭을 한 번 더 누르면(혹은 두 번 연속 누르면)
+       페이지 맨 위로 부드럽게 올라갑니다. 다른 탭은 평소처럼 그 탭으로 이동합니다. */
+    $$('.bottom-nav a[data-tab]').forEach((link) => {
+      link.addEventListener('click', (event) => {
+        const href = link.getAttribute('href') || '';
+        if (routeFromHash(href) !== state.route) return;
+        event.preventDefault();
+        /* '#pricing' 같은 서브 해시로 들어와 있던 경우 '#/'로 되돌려 둡니다.
+           (그래야 뒤이어 '수강권 보기'를 눌렀을 때 다시 그 자리로 내려갈 수 있습니다.) */
+        if (href && href !== location.hash) {
+          try {
+            history.replaceState(null, '', href);
+          } catch (err) { /* 주소를 못 바꿔도 스크롤은 합니다 */ }
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+
     window.addEventListener('hashchange', () => {
       const route = routeFromHash();
       if (route === state.route) {
