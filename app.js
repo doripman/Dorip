@@ -618,7 +618,7 @@
     }
     if (!state.authChecked) { myGate('확인 중입니다', '로그인 상태를 확인하고 있습니다.'); return; }
     if (!state.user) {
-      myGate('로그인이 필요합니다', '로그인하면 내 수강권과 남은 회차를 확인하고 2주 안의 수업을 예약할 수 있습니다.',
+      myGate('로그인이 필요합니다', '로그인하면 내 수강권과 사용 회차를 확인하고 2주 안의 수업을 예약할 수 있습니다.',
         '<a class="btn btn-primary" href="#/login">로그인</a>');
       return;
     }
@@ -721,18 +721,21 @@
       const used = Number(p.used) || 0;
       const remaining = Number(p.remaining) || 0;
       const pct = total ? Math.min(100, Math.round(((used + (Number(p.booked) || 0)) / total) * 100)) : 0;
-      const stateText = !p.active ? '정지' : p.expired ? '기간 만료' : remaining > 0 ? dday(p.expires_on, state.overview.today) : '회차 소진';
+      const stateText = !p.active ? '정지' : p.expired ? '기간 만료' : remaining > 0 ? dday(p.expires_on, state.overview.today) : '사용 완료';
       const badgeClass = (p.usable ? 'is-ok' : 'is-warn');
+      const metaBits = [];
+      if (Number(p.booked)) metaBits.push('예약 ' + p.booked + '회');
+      if (Number(p.noshow)) metaBits.push('노쇼 ' + p.noshow + '회 차감');
+      const metaText = metaBits.join(' · ');
       return '<article class="pass-card ' + (p.usable ? 'is-accent' : 'is-off') + '">' +
         '<div class="pass-top">' +
           '<span class="pass-label">' + escapeHtml(p.label) + '</span>' +
           '<span class="badge ' + badgeClass + '">' + escapeHtml(stateText) + '</span>' +
         '</div>' +
-        '<div class="pass-count"><b>' + remaining + '</b><span>회 남음 · 총 ' + total + '회</span></div>' +
+        '<div class="pass-count"><b>' + used + '</b><span>회 사용 · 총 ' + total + '회</span></div>' +
         '<div class="pass-bar"><i style="width:' + pct + '%"></i></div>' +
         '<div class="pass-meta">' +
-          '<span>사용 ' + used + '회' + (Number(p.booked) ? ' · 예약 ' + p.booked + '회' : '') +
-            (Number(p.noshow) ? ' · 노쇼 ' + p.noshow + '회 차감' : '') + '</span>' +
+          (metaText ? '<span>' + metaText + '</span>' : '') +
           '<span>' + escapeHtml(fmtDot(p.expires_on)) + '까지</span>' +
         '</div>' +
         (p.note ? '<div class="pass-meta"><span>' + escapeHtml(p.note) + '</span></div>' : '') +
@@ -877,8 +880,7 @@
       '<div class="bk-date"><b>' + fmtDot(r.slot_date) + '</b><span>' + WEEKDAYS[r.weekday] + '</span></div>' +
       '<div class="bk-main">' +
         '<span class="bk-title">' + escapeHtml(r.label) + ' · ' + rangeLabel(r.start_hour, r.duration_hours) + '</span>' +
-        '<span class="bk-sub">' + escapeHtml(sessionText) +
-          (r.pass_remaining != null ? ' · 남은 ' + r.pass_remaining + '회' : '') + '</span>' +
+        '<span class="bk-sub">' + escapeHtml(sessionText) + '</span>' +
       '</div>' +
       '<div class="bk-actions">' + action + '</div>' +
     '</div>';
@@ -914,7 +916,7 @@
         ' data-book-program="' + program + '" data-book-hour="' + slot.start_hour + '">' +
         '<strong>' + escapeHtml(label) + ' · ' + rangeLabel(slot.start_hour, duration) + '</strong>' +
         '<span>' + (reason ? escapeHtml(reason)
-          : '남은 ' + pass.remaining + '회 · 예약하면 ' + (pass.remaining - 1) + '회 남습니다') + '</span>' +
+          : '총 ' + pass.total + '회 중 ' + pass.used + '회 사용' + (Number(pass.booked) ? ' · 예약 ' + pass.booked + '회' : '')) + '</span>' +
       '</button>';
     });
 
@@ -1249,7 +1251,6 @@
         const sessionText = r.session_index && r.pass_total
           ? r.session_index + '/' + r.pass_total + '회'
           : '';
-        const remainText = r.pass_remaining != null ? '남은 ' + r.pass_remaining + '회' : '';
         const actions = statusActions(r);
         return '<div class="aperson">' +
           '<div class="ap-line">' +
@@ -1258,7 +1259,7 @@
             '<span class="ap-meta">' + escapeHtml(r.label) + (isStart ? '' : ' · ' + hh(r.start_hour) + '부터') + '</span>' +
           '</div>' +
           '<div class="ap-line">' +
-            '<span class="ap-meta">' + escapeHtml([sessionText, remainText].filter(Boolean).join(' · ')) + '</span>' +
+            '<span class="ap-meta">' + escapeHtml(sessionText) + '</span>' +
             '<div class="ap-actions">' + actions + '</div>' +
           '</div>' +
         '</div>';
@@ -1300,7 +1301,7 @@
       eyebrow: '예약 처리',
       title: status === 'canceled' ? '예약을 취소할까요?' : (status === 'noshow' ? '노쇼로 차감할까요?' : label + '으로 바꿀까요?'),
       body: status === 'noshow'
-        ? '노쇼는 회차 1회가 차감됩니다. 수강권 남은 회차가 하나 줄어듭니다.'
+        ? '노쇼는 회차 1회가 차감됩니다. 수강권 사용 회차가 1회 늘어납니다.'
         : (status === 'booked' ? '차감했던 회차를 되돌리고 예약 상태로 되돌립니다.' : '예약자에게 따로 알려 주세요.'),
       okText: label,
       danger: status === 'canceled' || status === 'noshow'
@@ -1339,7 +1340,7 @@
       '<label class="field"><span>프로그램</span><select id="manualProgram">' +
         programs.map((p) => '<option value="' + p + '">' + escapeHtml(PROGRAM_LABEL[p]) + '</option>').join('') +
       '</select></label>' +
-      '<p class="sheet-note sheet-note-quiet">회원의 남은 수강권에서 한 회차를 씁니다. 수강권이 없으면 예약되지 않습니다.</p>';
+      '<p class="sheet-note sheet-note-quiet">회원의 수강권으로 한 회차를 사용합니다. 사용할 수 있는 수강권이 없으면 예약되지 않습니다.</p>';
 
     openDialog($('#manualSheet'));
     await ensureAdminMembers();
@@ -1350,7 +1351,7 @@
       sel.innerHTML = '<option value="">회원을 골라 주세요</option>' + members.map((m) => {
         const ps = passesOf(m.id);
         const summary = ps.length
-          ? ps.map((p) => (PROGRAM_LABEL[p.program_type] || p.program_type) + ' ' + passRemaining(p) + '회').join(' / ')
+          ? ps.map((p) => (PROGRAM_LABEL[p.program_type] || p.program_type) + ' ' + (Number(p.used_sessions) || 0) + '/' + p.total_sessions + '회').join(' / ')
           : '수강권 없음';
         return '<option value="' + escapeHtml(m.id) + '">' + escapeHtml((m.name || m.email || '회원') + ' · ' + summary) + '</option>';
       }).join('');
@@ -1396,9 +1397,8 @@
   function passesOf(memberId) {
     return (state.adminPasses || []).filter((p) => String(p.user_id) === String(memberId));
   }
-  function passRemaining(p) {
-    const booked = (state.adminBooked && state.adminBooked[p.id]) || 0;
-    return Math.max(0, Number(p.total_sessions) - Number(p.used_sessions) - booked);
+  function passBooked(p) {
+    return (state.adminBooked && state.adminBooked[p.id]) || 0;
   }
 
   async function ensureAdminMembers(force) {
@@ -1462,8 +1462,10 @@
         ? ps.map((p) => {
             const expired = String(p.expires_on) < today;
             const cls = (!p.active || expired) ? '' : 'is-accent';
+            const booked = passBooked(p);
             return '<span class="badge ' + cls + '">' + escapeHtml(PROGRAM_LABEL[p.program_type] || p.program_type) +
-              ' ' + passRemaining(p) + '/' + p.total_sessions + '회' +
+              ' ' + (Number(p.used_sessions) || 0) + '/' + p.total_sessions + '회' +
+              (booked ? ' · 예약 ' + booked : '') +
               (expired ? ' · 만료' : (!p.active ? ' · 정지' : '')) + '</span>';
           }).join('')
         : '<span class="badge">수강권 없음</span>';
