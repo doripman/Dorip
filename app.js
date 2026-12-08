@@ -1865,6 +1865,8 @@
           '<div class="member-actions">' + approveBtn +
             '<button class="btn btn-ghost btn-sm" type="button" data-member-name="' + escapeHtml(m.id) + '">이름 변경</button>' +
             '<button class="btn btn-ghost btn-sm" type="button" data-member-pass="' + escapeHtml(m.id) + '">수강권</button>' +
+            (m.role === 'admin' ? '' :
+              '<button class="btn btn-ghost btn-sm member-delete" type="button" data-member-delete="' + escapeHtml(m.id) + '">삭제</button>') +
           '</div>' +
         '</div>';
     }).join('');
@@ -1889,6 +1891,45 @@
       button.disabled = false;
       button.textContent = next ? '승인' : '승인 취소';
       toast('변경하지 못했습니다. ' + err.message);
+    }
+  }
+
+  /* ---- 회원 삭제 (두 번 확인 후 실행) ---- */
+  async function deleteMember(id, button) {
+    const member = (state.adminMembers || []).find((m) => String(m.id) === String(id));
+    if (!member) return;
+    if (member.role === 'admin') {
+      toast('관리자 계정은 삭제할 수 없습니다.');
+      return;
+    }
+
+    const name = member.name || (member.email || '').split('@')[0] || '회원';
+    const email = member.email || '';
+    const label = email ? name + '(' + email + ')' : name;
+
+    /* 1차 확인 */
+    if (!window.confirm(label + ' 회원을 삭제할까요? 보유 수강권과 예약 기록도 함께 삭제되며 되돌릴 수 없습니다.')) return;
+
+    /* 2차 확인 — 정말 제거할지 한 번 더 묻고, 확인을 눌렀을 때만 삭제합니다. */
+    if (!window.confirm('마지막 확인입니다.\n\n' + label +
+      ' 회원을 정말 제거하시겠습니까? 보유 수강권과 예약 내역이 모두 삭제되며 되돌릴 수 없습니다.')) return;
+
+    if (button) { button.disabled = true; button.textContent = '삭제 중…'; }
+    try {
+      const res = await rpc('admin_delete_member', { p_user_id: id });
+      if (!res || !res.ok) {
+        toast((res && res.message) || '회원을 삭제하지 못했습니다.');
+        if (button) { button.disabled = false; button.textContent = '삭제'; }
+        return;
+      }
+      state.adminMembers = (state.adminMembers || []).filter((m) => String(m.id) !== String(id));
+      renderMembers();
+      toast((res.name || name) + ' 님을 삭제했습니다.');
+      loadAdminMembers(true);
+      if (state.adminDay) loadAdminDay();
+    } catch (err) {
+      toast(authErrorText(err));
+      if (button) { button.disabled = false; button.textContent = '삭제'; }
     }
   }
 
@@ -2092,6 +2133,7 @@
     signup:                      { label: '가입',     tone: 'member' },
     member_approved:             { label: '승인',     tone: 'approve' },
     member_unapproved:           { label: '승인해제', tone: 'warn' },
+    member_deleted:              { label: '삭제',     tone: 'cancel' },
     reservation_created:         { label: '예약',     tone: 'book' },
     reservation_proxy_created:   { label: '대리예약', tone: 'proxy' },
     reservation_canceled:        { label: '취소',     tone: 'cancel' },
@@ -2705,6 +2747,12 @@
 
       const memberPass = t.closest('[data-member-pass]');
       if (memberPass) { openPassSheet(memberPass.getAttribute('data-member-pass')); return; }
+
+      const memberDelete = t.closest('[data-member-delete]');
+      if (memberDelete) {
+        deleteMember(memberDelete.getAttribute('data-member-delete'), memberDelete);
+        return;
+      }
 
       const manual = t.closest('[data-manual-hour]');
       if (manual) { openManualSheet(manual.getAttribute('data-manual-hour')); return; }

@@ -1922,6 +1922,7 @@ create table if not exists public.admin_activity_logs (
                    'signup',
                    'member_approved',
                    'member_unapproved',
+                   'member_deleted',
                    'reservation_created',
                    'reservation_proxy_created',
                    'reservation_canceled',
@@ -1939,7 +1940,25 @@ create table if not exists public.admin_activity_logs (
   metadata       jsonb not null default '{}'::jsonb
 );
 
-comment on table  public.admin_activity_logs is '관리자 활동 로그(알림 창). 회원가입·승인·예약·취소·차단을 자동 기록합니다.';
+-- 기존 설치에는 'member_deleted' 유형이 없으므로 제약을 다시 만들어 맞춥니다. (여러 번 실행해도 안전)
+alter table public.admin_activity_logs
+  drop constraint if exists admin_activity_logs_event_type_check;
+alter table public.admin_activity_logs
+  add constraint admin_activity_logs_event_type_check check (event_type in (
+    'signup',
+    'member_approved',
+    'member_unapproved',
+    'member_deleted',
+    'reservation_created',
+    'reservation_proxy_created',
+    'reservation_canceled',
+    'reservation_proxy_canceled',
+    'reservation_status',
+    'slot_blocked',
+    'slot_unblocked'
+  ));
+
+comment on table  public.admin_activity_logs is '관리자 활동 로그(알림 창). 회원가입·승인·예약·취소·차단·삭제를 자동 기록합니다.';
 comment on column public.admin_activity_logs.actor_name  is '한 일을 한 사람(관리자·회원·시스템)';
 comment on column public.admin_activity_logs.target_name is '그 일이 일어난 대상 회원';
 comment on column public.admin_activity_logs.summary     is '알림 창에 그대로 보이는 한 줄 요약';
@@ -2680,3 +2699,124 @@ revoke all on function public.notify_signup_push() from public, anon, authentica
 --   from pg_trigger where tgrelid = 'public.profiles'::regclass and not tgisinternal;
 -- select id, status_code, left(content, 200) as content, error_msg
 --   from net._http_response order by id desc limit 5;   -- 최근 푸시 호출 결과
+
+-- =============================================================================
+-- 18) 관리자 회원 삭제 — 2026-12-08 추가
+--     관리 → 회원 목록의 [삭제] 버튼이 부르는 함수입니다.
+--
+--     흐름
+--       관리자 확인(두 번) → admin_delete_member(p_user_id)
+--         → 예약 중 booked 건을 먼저 DELETE (sync_reservation_calendar 가 구글 캘린더 일정 삭제)
+--         → auth.users 삭제 → profiles·passes·reservations·push_subscriptions 가 cascade 로 정리
+--         → admin_activity_logs 에 'member_deleted' 기록
+--     같은 이메일로 다시 가입할 수 있습니다. 관리자 계정과 본인 계정은 삭제할 수 없습니다.
+-- =============================================================================
+create or replace function public.admin_delete_member(p_user_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_actor        uuid := auth.uid();
+  v_target       public.profiles%rowtype;
+  v_name         text;
+  v_email        text;
+  v_passes       integer := 0;
+  v_reservations integer := 0;
+  v_booked       integer := 0;
+  v_auth_rows    integer := 0;
+  v_actor_name   text;
+begin
+  if not public.is_admin() then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', '관리자만 할 수 있습니다.');
+  end if;
+
+  if p_user_id is null then
+    return jsonb_build_object('ok', false, 'code', 'user', 'message', '삭제할 회원을 골라 주세요.');
+  end if;
+
+  -- 대상 회원 (profiles 가 회원 목록의 기준입니다)
+  select * into v_target from public.profiles p where p.id = p_user_id;
+  if v_target.id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', '회원을 찾을 수 없습니다.');
+  end if;
+
+  if v_target.role = 'admin' then
+    return jsonb_build_object('ok', false, 'code', 'admin', 'message', '관리자 계정은 삭제할 수 없습니다.');
+  end if;
+
+  if v_actor = p_user_id then
+    return jsonb_build_object('ok', false, 'code', 'self', 'message', '본인 계정은 삭제할 수 없습니다.');
+  end if;
+
+  v_name  := coalesce(nullif(btrim(v_target.name), ''), split_part(coalesce(v_target.email, ''), '@', 1), '회원');
+  v_email := nullif(btrim(coalesce(v_target.email, '')), '');
+
+  select count(*)::integer into v_passes
+    from public.passes pa where pa.user_id = p_user_id;
+  select count(*)::integer,
+         count(*) filter (where r.status = 'booked')::integer
+    into v_reservations, v_booked
+    from public.reservations r where r.user_id = p_user_id;
+
+  -- 18-1) 구글 캘린더에 등록되어 있을 수 있는 예약(booked)을 먼저 지웁니다.
+  --       reservations 의 AFTER DELETE 트리거(sync_reservation_calendar)가
+  --       Apps Script 로 예약 id(doripReservationId) 삭제 요청을 보냅니다.
+  if v_booked > 0 then
+    delete from public.reservations r
+     where r.user_id = p_user_id
+       and r.status = 'booked';
+  end if;
+
+  -- 18-2) 계정 삭제 — profiles·passes·reservations·push_subscriptions 는 cascade 로 정리됩니다.
+  delete from auth.users u where u.id = p_user_id;
+  get diagnostics v_auth_rows = row_count;
+
+  if v_auth_rows = 0 then
+    raise exception '회원 계정(auth.users)을 찾을 수 없습니다.';
+  end if;
+
+  -- 18-3) 관리자 활동 로그에 삭제 이력 남기기 (실패해도 삭제 자체는 유지)
+  begin
+    v_actor_name := public.activity_current_actor_name();
+    insert into public.admin_activity_logs
+      (category, event_type, actor_id, actor_name,
+       target_user_id, target_name, summary, detail, metadata)
+    values
+      ('member', 'member_deleted', v_actor, v_actor_name,
+       p_user_id, v_name,
+       format('%s님이 %s(%s) 회원을 삭제했습니다.', v_actor_name, v_name, coalesce(v_email, '이메일 없음')),
+       format('수강권 %s장 · 예약 %s건이 함께 삭제되었습니다.', v_passes, v_reservations),
+       jsonb_build_object('email', v_email,
+                          'passes', v_passes,
+                          'reservations', v_reservations,
+                          'booked_canceled', v_booked));
+  exception when others then
+    raise warning 'admin_activity_logs(admin_delete_member) 기록 실패: %', sqlerrm;
+  end;
+
+  return jsonb_build_object(
+    'ok', true,
+    'name', v_name,
+    'email', v_email,
+    'passes', v_passes,
+    'reservations', v_reservations,
+    'booked', v_booked,
+    'message', '회원을 삭제했습니다.'
+  );
+end;
+$$;
+
+comment on function public.admin_delete_member(uuid) is
+  '관리자 회원 삭제. booked 예약은 캘린더 일정 삭제를 위해 먼저 지우고, auth.users 를 지워 profiles·passes·reservations·push_subscriptions 를 cascade 로 정리합니다.';
+
+revoke all on function public.admin_delete_member(uuid) from public, anon;
+grant execute on function public.admin_delete_member(uuid) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- 확인용
+-- select id, email, name, approved, role from public.profiles order by created_at;
+-- select created_at, category, event_type, actor_name, target_name, summary
+--   from public.admin_activity_logs where event_type = 'member_deleted' order by created_at desc;
