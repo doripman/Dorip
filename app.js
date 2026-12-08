@@ -796,14 +796,24 @@
     const grid = $('#passGrid');
     const empty = $('#passEmpty');
     const note = $('#passNote');
+    const adminNote = $('#passAdminNote');
     if (!grid) return;
+
+    // 관리자 본인은 수강권 없이 모든 수업을 예약할 수 있습니다.
+    const adminFree = isAdmin(state.profile);
+    if (adminNote) adminNote.hidden = !adminFree;
 
     const passes = (state.overview && state.overview.passes) || [];
     if (note) note.textContent = passes.length ? passes.length + '개' : '';
 
     if (!passes.length) {
       grid.innerHTML = '';
-      if (empty) empty.hidden = false;
+      if (empty) {
+        empty.hidden = false;
+        empty.textContent = adminFree
+          ? '관리자 계정은 수강권 없이 모든 수업을 바로 예약할 수 있습니다.'
+          : '등록된 수강권이 없습니다. 수강권 등록을 문의해 주세요.';
+      }
       return;
     }
     if (empty) empty.hidden = true;
@@ -925,7 +935,7 @@
       const duration = 1;
       const mine = s.my_status;
       const programs = KIND_PROGRAMS[s.slot_kind] || ['60'];
-      const hasPass = programs.some((p) => usablePass(p));
+      const hasPass = isAdmin(state.profile) || programs.some((p) => usablePass(p));
       let right;
       if (mine === 'booked') {
         right = '<span class="slot-state is-mine">예약됨</span>';
@@ -992,7 +1002,7 @@
   function reservationCard(r, withCancel) {
     const sessionText = r.session_index && r.pass_total
       ? '총 ' + r.pass_total + '회 중 ' + r.session_index + '회째'
-      : '';
+      : (r.pass_id ? '' : '수강권 없이 예약');
     let action = '';
     if (withCancel) {
       action = r.can_cancel
@@ -1021,6 +1031,7 @@
     setMsg($('#bookSheetMsg'), '');
 
     const programs = KIND_PROGRAMS[slot.slot_kind] || ['60'];
+    const adminFree = isAdmin(state.profile);
     let html = '';
     let any = false;
 
@@ -1032,23 +1043,28 @@
       const label = PROGRAM_LABEL[program];
 
       let reason = '';
-      if (!pass) reason = '사용할 수 있는 수강권이 없습니다';
+      if (!pass && !adminFree) reason = '사용할 수 있는 수강권이 없습니다';
       else if (slot.blocked) reason = '예약이 차단된 시간입니다. 훈련소로 연락해 주세요';
       else if (slot.cutoff) reason = '수업 1시간 전이라 예약이 마감되었습니다';
       else if (!roomOk) reason = isTwo ? '두 시간 중 한 시간이 마감이거나 열려 있지 않습니다' : '정원이 찼습니다';
       const disabled = !!reason;
       if (!disabled) any = true;
 
+      const passText = pass
+        ? '총 ' + pass.total + '회 중 ' + pass.used + '회 사용' + (Number(pass.booked) ? ' · 예약 ' + pass.booked + '회' : '')
+        : '수강권 없이 예약 (관리자)';
+
       html += '<button class="option-btn" type="button" ' + (disabled ? 'disabled' : '') +
         ' data-book-program="' + program + '" data-book-hour="' + slot.start_hour + '">' +
         '<strong>' + escapeHtml(label) + ' · ' + rangeLabel(slot.start_hour, duration) + '</strong>' +
-        '<span>' + (reason ? escapeHtml(reason)
-          : '총 ' + pass.total + '회 중 ' + pass.used + '회 사용' + (Number(pass.booked) ? ' · 예약 ' + pass.booked + '회' : '')) + '</span>' +
+        '<span>' + (reason ? escapeHtml(reason) : passText) + '</span>' +
       '</button>';
     });
 
     if (!any) {
-      html += '<p class="sheet-note sheet-note-quiet">수강권이 없거나 그 시간에 자리가 없습니다. 훈련소로 문의해 주세요.</p>';
+      html += '<p class="sheet-note sheet-note-quiet">' +
+        (adminFree ? '그 시간에는 자리가 없습니다.' : '수강권이 없거나 그 시간에 자리가 없습니다. 훈련소로 문의해 주세요.') +
+        '</p>';
     }
 
     $('#bookSheetBody').innerHTML = html;
@@ -1400,7 +1416,7 @@
         const isStart = Number(r.start_hour) === Number(s.start_hour);
         const sessionText = r.session_index && r.pass_total
           ? r.session_index + '/' + r.pass_total + '회'
-          : '';
+          : (r.pass_total == null ? '수강권 없이' : '');
         const actions = statusActions(r);
         return '<div class="aperson">' +
           '<div class="ap-line">' +
@@ -1701,7 +1717,7 @@
       '<label class="field"><span>프로그램</span><select id="manualProgram">' +
         programs.map((p) => '<option value="' + p + '">' + escapeHtml(PROGRAM_LABEL[p]) + '</option>').join('') +
       '</select></label>' +
-      '<p class="sheet-note sheet-note-quiet">회원의 수강권으로 한 회차를 사용합니다. 사용할 수 있는 수강권이 없으면 예약되지 않습니다.</p>';
+      '<p class="sheet-note sheet-note-quiet">회원의 수강권으로 한 회차를 사용합니다. 사용할 수 있는 수강권이 없으면 예약되지 않습니다. 관리자 본인을 고르면 수강권 없이 예약됩니다.</p>';
 
     openDialog($('#manualSheet'));
     await ensureAdminMembers();

@@ -250,6 +250,7 @@ create table if not exists public.reservations (
 );
 
 comment on table  public.reservations is '수업 예약. 인원수 계산은 booked·attended·noshow 만 셉니다.';
+comment on column public.reservations.pass_id is '사용한 수강권. 관리자가 본인 명의로 수강권 없이 잡은 예약은 null.';
 comment on column public.reservations.status is 'booked 예약됨 | attended 출석 | noshow 노쇼(차감) | canceled 취소됨';
 
 create index if not exists reservations_slot_idx
@@ -614,8 +615,10 @@ begin
                            and y.status <> 'canceled'
                            and (y.slot_date, y.start_hour) <= (r.slot_date, r.start_hour))
                    end,
+                   -- 관리자 본인 예약은 2시간 전 제한 없이 취소할 수 있습니다.
                    'can_cancel', (r.status = 'booked'
-                                  and public.slot_start_at(r.slot_date, r.start_hour) - interval '2 hours' > now()),
+                                  and (public.is_admin()
+                                       or public.slot_start_at(r.slot_date, r.start_hour) - interval '2 hours' > now())),
                    'cancel_deadline', public.slot_start_at(r.slot_date, r.start_hour) - interval '2 hours'
                  ) as obj,
                  r.slot_date,
@@ -760,7 +763,8 @@ $$;
 --      · 같은 시간 중복 예약 금지
 --      · 정원(한 시간 기준) 초과 금지
 --      · 같은 수강권으로 동시에 여러 건이 들어와도 회차를 넘기지 않음(수강권 단위 잠금)
---      · 관리자는 다른 회원 대신 예약할 수 있음
+--      · 관리자는 다른 회원 대신 예약할 수 있음(그 회원의 수강권 필요)
+--      · 관리자 본인 예약은 수강권 없이, 횟수·기간 제한 없이 (2026-12-08)
 create or replace function public.book_slot(
   p_date         date,
   p_start_hour   integer,
@@ -774,21 +778,22 @@ security definer
 set search_path = public
 as $$
 declare
-  v_actor    uuid := auth.uid();
-  v_target   uuid;
-  v_today    date := public.kst_today();
-  v_start_at timestamptz;
-  v_kind     text;
-  v_duration integer;
-  v_capacity integer;
-  v_version  bigint;
-  v_approved boolean;
-  v_pass     public.passes%rowtype;
-  v_booked   integer := 0;
-  v_hour     integer;
-  v_load     integer;
-  v_overlap  uuid;
-  v_id       uuid;
+  v_actor      uuid := auth.uid();
+  v_target     uuid;
+  v_today      date := public.kst_today();
+  v_start_at   timestamptz;
+  v_kind       text;
+  v_duration   integer;
+  v_capacity   integer;
+  v_version    bigint;
+  v_approved   boolean;
+  v_pass       public.passes%rowtype;
+  v_booked     integer := 0;
+  v_hour       integer;
+  v_load       integer;
+  v_overlap    uuid;
+  v_id         uuid;
+  v_admin_free boolean := false;
 begin
   if v_actor is null then
     return jsonb_build_object('ok', false, 'code', 'auth', 'message', '로그인이 필요합니다.');
@@ -886,53 +891,61 @@ begin
     end if;
   end if;
 
-  -- 수강권 고르기 (지정하지 않으면 만료가 가까운 것부터)
-  if p_pass_id is not null then
-    select * into v_pass
-      from public.passes
-     where id = p_pass_id and user_id = v_target;
-  else
-    select * into v_pass
-      from public.passes pa
-     where pa.user_id = v_target
-       and pa.program_type = p_program_type
-       and pa.active
-       and pa.expires_on >= p_date
-       and (pa.total_sessions - pa.used_sessions - coalesce((
-              select count(*)::integer from public.reservations r
-               where r.pass_id = pa.id and r.status = 'booked'), 0)) > 0
-     order by pa.expires_on asc, pa.created_at asc
-     limit 1;
-  end if;
+  -- 관리자 본인이 예약할 때는 수강권 없이 (모든 프로그램, 횟수·기간 제한 없음).
+  --   다른 회원을 대신 예약할 때는 그 회원의 수강권이 그대로 필요합니다.
+  v_admin_free := (p_pass_id is null
+                   and v_target = v_actor
+                   and public.is_admin());
 
-  if v_pass.id is null then
-    return jsonb_build_object('ok', false, 'code', 'no_pass', 'message', '사용할 수 있는 수강권이 없습니다.');
-  end if;
-  if v_pass.program_type <> p_program_type then
-    return jsonb_build_object('ok', false, 'code', 'pass_mismatch', 'message', '이 수강권으로는 그 수업을 예약할 수 없습니다.');
-  end if;
-  if not v_pass.active then
-    return jsonb_build_object('ok', false, 'code', 'pass_inactive', 'message', '정지된 수강권입니다.');
-  end if;
-  if v_pass.expires_on < v_today then
-    return jsonb_build_object('ok', false, 'code', 'pass_expired', 'message', '유효기간이 지난 수강권입니다.');
-  end if;
-  if p_date > v_pass.expires_on then
-    return jsonb_build_object('ok', false, 'code', 'pass_expired_on_date',
-      'message', '예약하려는 날짜가 수강권 만료일을 지났습니다.');
-  end if;
+  if not v_admin_free then
+    -- 수강권 고르기 (지정하지 않으면 만료가 가까운 것부터)
+    if p_pass_id is not null then
+      select * into v_pass
+        from public.passes
+       where id = p_pass_id and user_id = v_target;
+    else
+      select * into v_pass
+        from public.passes pa
+       where pa.user_id = v_target
+         and pa.program_type = p_program_type
+         and pa.active
+         and pa.expires_on >= p_date
+         and (pa.total_sessions - pa.used_sessions - coalesce((
+                select count(*)::integer from public.reservations r
+                 where r.pass_id = pa.id and r.status = 'booked'), 0)) > 0
+       order by pa.expires_on asc, pa.created_at asc
+       limit 1;
+    end if;
 
-  -- 같은 수강권으로 예약이 동시에 여러 건 들어와도 회차를 넘기지 않도록,
-  -- 잔여 회차 확인·중복 확인·정원 잠금보다 먼저 수강권 단위로 잠급니다.
-  perform pg_advisory_xact_lock(
-    hashtextextended('dorip-pass:' || v_pass.id::text, 0));
+    if v_pass.id is null then
+      return jsonb_build_object('ok', false, 'code', 'no_pass', 'message', '사용할 수 있는 수강권이 없습니다.');
+    end if;
+    if v_pass.program_type <> p_program_type then
+      return jsonb_build_object('ok', false, 'code', 'pass_mismatch', 'message', '이 수강권으로는 그 수업을 예약할 수 없습니다.');
+    end if;
+    if not v_pass.active then
+      return jsonb_build_object('ok', false, 'code', 'pass_inactive', 'message', '정지된 수강권입니다.');
+    end if;
+    if v_pass.expires_on < v_today then
+      return jsonb_build_object('ok', false, 'code', 'pass_expired', 'message', '유효기간이 지난 수강권입니다.');
+    end if;
+    if p_date > v_pass.expires_on then
+      return jsonb_build_object('ok', false, 'code', 'pass_expired_on_date',
+        'message', '예약하려는 날짜가 수강권 만료일을 지났습니다.');
+    end if;
 
-  select count(*)::integer into v_booked
-    from public.reservations r
-   where r.pass_id = v_pass.id and r.status = 'booked';
+    -- 같은 수강권으로 예약이 동시에 여러 건 들어와도 회차를 넘기지 않도록,
+    -- 잔여 회차 확인·중복 확인·정원 잠금보다 먼저 수강권 단위로 잠급니다.
+    perform pg_advisory_xact_lock(
+      hashtextextended('dorip-pass:' || v_pass.id::text, 0));
 
-  if v_pass.used_sessions + v_booked >= v_pass.total_sessions then
-    return jsonb_build_object('ok', false, 'code', 'no_remaining', 'message', '남은 회차가 없습니다.');
+    select count(*)::integer into v_booked
+      from public.reservations r
+     where r.pass_id = v_pass.id and r.status = 'booked';
+
+    if v_pass.used_sessions + v_booked >= v_pass.total_sessions then
+      return jsonb_build_object('ok', false, 'code', 'no_remaining', 'message', '남은 회차가 없습니다.');
+    end if;
   end if;
 
   -- 같은 시간 중복
@@ -968,7 +981,8 @@ begin
   insert into public.reservations
     (user_id, pass_id, slot_date, start_hour, duration_hours, slot_kind, program_type, status, created_by)
   values
-    (v_target, v_pass.id, p_date, p_start_hour::smallint, v_duration, v_kind, p_program_type, 'booked', v_actor)
+    (v_target, case when v_admin_free then null else v_pass.id end,
+     p_date, p_start_hour::smallint, v_duration, v_kind, p_program_type, 'booked', v_actor)
   returning id into v_id;
 
   return jsonb_build_object('ok', true, 'id', v_id, 'message', '예약했습니다.');
@@ -1008,7 +1022,9 @@ begin
   end if;
 
   v_start := public.slot_start_at(v_row.slot_date, v_row.start_hour);
-  if v_start - interval '2 hours' <= now() then
+  -- 관리자 본인 예약은 2시간 전 제한 없이 취소할 수 있습니다.
+  if not (v_row.user_id = v_actor and public.is_admin())
+     and v_start - interval '2 hours' <= now() then
     return jsonb_build_object('ok', false, 'code', 'too_late',
       'message', '수업 2시간 전부터는 취소할 수 없습니다. 훈련소로 연락해 주세요.');
   end if;
@@ -1822,33 +1838,36 @@ begin
                               where ps.program_type = v_row.program_type), '수업')
             end;
 
-  select pa.total_sessions, pa.used_sessions into v_total, v_used
-    from public.passes pa
-   where pa.id = v_row.pass_id;
-  v_total := coalesce(v_total, 1);
-  v_used  := coalesce(v_used, 0);
+  v_start := to_char(v_row.slot_date + make_interval(hours => v_row.start_hour),
+                     'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00';
+  v_end   := to_char(v_row.slot_date + make_interval(hours => v_row.start_hour + v_row.duration_hours),
+                     'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00';
 
-  -- 회차 = 이미 차감된 회차(출석·노쇼, 웹앱 도입 전 수기 차감 포함) + 이 예약까지의 'booked' 예약 수
-  -- 트리거는 AFTER INSERT 이므로 지금 넣는 이 예약도 아래 개수에 포함됩니다.
-  -- used_sessions 를 더하지 않으면 수기로 회차를 써 온 회원이 1/10 부터 다시 세어집니다.
-  if v_row.pass_id is not null then
+  if v_row.pass_id is null then
+    -- 수강권 없이 잡은 예약(관리자 본인)은 회차 없이 '이름님 프로그램' 으로.
+    v_title := format('%s님 %s', coalesce(v_name, '회원'), v_abbr);
+  else
+    select pa.total_sessions, pa.used_sessions into v_total, v_used
+      from public.passes pa
+     where pa.id = v_row.pass_id;
+    v_total := coalesce(v_total, 1);
+    v_used  := coalesce(v_used, 0);
+
+    -- 회차 = 이미 차감된 회차(출석·노쇼, 웹앱 도입 전 수기 차감 포함) + 이 예약까지의 'booked' 예약 수
+    -- 트리거는 AFTER INSERT 이므로 지금 넣는 이 예약도 아래 개수에 포함됩니다.
+    -- used_sessions 를 더하지 않으면 수기로 회차를 써 온 회원이 1/10 부터 다시 세어집니다.
     select count(*)::integer into v_booked
       from public.reservations y
      where y.pass_id = v_row.pass_id
        and y.status = 'booked'
        and (y.slot_date, y.start_hour) <= (v_row.slot_date, v_row.start_hour);
-  end if;
-  v_index := v_used + coalesce(v_booked, 0);
-  if v_index < 1 then
-    v_index := 1;
-  end if;
+    v_index := v_used + coalesce(v_booked, 0);
+    if v_index < 1 then
+      v_index := 1;
+    end if;
 
-  v_title := format('%s님 %s %s/%s', coalesce(v_name, '회원'), v_abbr, v_index, v_total);
-
-  v_start := to_char(v_row.slot_date + make_interval(hours => v_row.start_hour),
-                     'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00';
-  v_end   := to_char(v_row.slot_date + make_interval(hours => v_row.start_hour + v_row.duration_hours),
-                     'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00';
+    v_title := format('%s님 %s %s/%s', coalesce(v_name, '회원'), v_abbr, v_index, v_total);
+  end if;
 
   v_body := jsonb_build_object(
     'secret',         v_secret,

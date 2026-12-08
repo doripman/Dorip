@@ -19,6 +19,7 @@ Supabase로 로그인 · 회원 승인 · **수강권 · 수업 예약** · 가�
 | `supabase/2026-12-08-admin-activity-logs.sql` | 관리자 활동 알림 표·트리거·조회 함수만 따로 실행하는 파일(이미 적용됨) |
 | `supabase/2026-12-08-calendar-session-index.sql` | 캘린더 일정 제목의 회차 계산(사용 회차 + 예약 회차)을 고친 `sync_reservation_calendar()` 함수만 따로 실행하는 파일(이미 적용됨) |
 | `supabase/2026-12-08-app-session-index.sql` | 앱 화면(`내 예약` 카드·관리 하루 화면)의 회차 표시 계산을 캘린더와 같게 맞춘 `get_my_overview()`·`admin_day_schedule()` 함수만 따로 실행하는 파일(이미 적용됨) |
+| `supabase/2026-12-08-admin-free-pass.sql` | 관리자 본인 예약은 수강권 없이 가능하게 고친 `book_slot()`·`cancel_my_reservation()`·`get_my_overview()`·`sync_reservation_calendar()` 함수만 따로 실행하는 파일(이미 적용됨) |
 | `manifest.webmanifest` · `sw.js` · `icons/` | 홈 화면에 앱처럼 설치하기(PWA) |
 | `README.md` | 이 문서 |
 
@@ -80,6 +81,7 @@ update public.profiles
 | 도립 요가 | 정원 10명, 요가 수강권만 예약 가능 |
 | 자율 훈련 | 정원 7명, 자율 훈련 수강권만 예약 가능 |
 | 예약 기간 | 회원은 오늘부터 14일 안 (관리자는 그 이후 날짜도 대신 예약 가능) |
+| 관리자 본인 | 관리자 계정이 본인 명의로 예약하면(대리 예약이 아니면) 수강권 없이, 프로그램·횟수·기간 제한 없이 예약됩니다. 취소도 2시간 전 제한을 받지 않습니다 |
 | 취소 | 수업 2시간 전까지. 취소해도 회차는 차감되지 않습니다 |
 | 노쇼 | 관리자가 `노쇼`로 표시하면 **회차 1회 차감**, 회원 기록에 `노쇼 차감`으로 표시 |
 | 회차 | 수강권 남은 회차 = 총 회차 − 사용(출석·노쇼) − 예약된 회차 |
