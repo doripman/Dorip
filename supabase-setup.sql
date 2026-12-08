@@ -14,6 +14,7 @@
 --   6. 관리자 예약 알림(웹 푸시) — push_subscriptions, 예약·취소 트리거 (14번)
 --   7. 예약 → 구글 캘린더 자동 등록·삭제 — reservations_calendar_sync 트리거 (15번)
 --   8. 관리자 활동 로그(알림 창) — 가입·승인·예약·취소·출석·차단 자동 기록 (16번, 2026-12-08)
+--   9. 관리자 회원 삭제·수강권 삭제 — admin_delete_member·admin_delete_pass (18·19번, 2026-12-08)
 -- =============================================================================
 
 create extension if not exists pgcrypto;
@@ -1923,6 +1924,7 @@ create table if not exists public.admin_activity_logs (
                    'member_approved',
                    'member_unapproved',
                    'member_deleted',
+                   'pass_deleted',
                    'reservation_created',
                    'reservation_proxy_created',
                    'reservation_canceled',
@@ -1940,7 +1942,7 @@ create table if not exists public.admin_activity_logs (
   metadata       jsonb not null default '{}'::jsonb
 );
 
--- 기존 설치에는 'member_deleted' 유형이 없으므로 제약을 다시 만들어 맞춥니다. (여러 번 실행해도 안전)
+-- 기존 설치에는 'member_deleted'·'pass_deleted' 유형이 없으므로 제약을 다시 만들어 맞춥니다. (여러 번 실행해도 안전)
 alter table public.admin_activity_logs
   drop constraint if exists admin_activity_logs_event_type_check;
 alter table public.admin_activity_logs
@@ -1949,6 +1951,7 @@ alter table public.admin_activity_logs
     'member_approved',
     'member_unapproved',
     'member_deleted',
+    'pass_deleted',
     'reservation_created',
     'reservation_proxy_created',
     'reservation_canceled',
@@ -2820,3 +2823,123 @@ notify pgrst, 'reload schema';
 -- select id, email, name, approved, role from public.profiles order by created_at;
 -- select created_at, category, event_type, actor_name, target_name, summary
 --   from public.admin_activity_logs where event_type = 'member_deleted' order by created_at desc;
+
+-- =============================================================================
+-- 19) 관리자 수강권 삭제 — 2026-12-08 추가
+--     관리 → 회원 → [수강권] 시트의 [수강권 삭제] 버튼이 부르는 함수입니다.
+--
+--     흐름
+--       관리자 확인(두 번) → admin_delete_pass(p_pass_id)
+--         → 예약 중 booked 건이 있으면 삭제하지 않고 안내(예약을 먼저 취소)
+--         → passes 행 삭제 → 출석·노쇼·취소 예약은 pass_id 만 null 로 남김
+--         → admin_activity_logs 에 'pass_deleted' 기록
+-- =============================================================================
+create or replace function public.admin_delete_pass(p_pass_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_actor       uuid := auth.uid();
+  v_pass        public.passes%rowtype;
+  v_name        text;
+  v_program     text;
+  v_booked      integer := 0;
+  v_attended    integer := 0;
+  v_noshow      integer := 0;
+  v_canceled    integer := 0;
+  v_kept        integer := 0;
+  v_actor_name  text;
+begin
+  if not public.is_admin() then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', '관리자만 할 수 있습니다.');
+  end if;
+
+  if p_pass_id is null then
+    return jsonb_build_object('ok', false, 'code', 'pass', 'message', '삭제할 수강권을 골라 주세요.');
+  end if;
+
+  -- 같은 수강권을 두 곳에서 동시에 지우지 않게 잠급니다.
+  select * into v_pass from public.passes pa where pa.id = p_pass_id for update;
+  if v_pass.id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', '수강권을 찾을 수 없습니다.');
+  end if;
+
+  v_name    := coalesce(public.activity_member_name(v_pass.user_id), '회원');
+  v_program := public.activity_program_label(v_pass.program_type);
+
+  select count(*) filter (where r.status = 'booked')::integer,
+         count(*) filter (where r.status = 'attended')::integer,
+         count(*) filter (where r.status = 'noshow')::integer,
+         count(*) filter (where r.status = 'canceled')::integer
+    into v_booked, v_attended, v_noshow, v_canceled
+    from public.reservations r
+   where r.pass_id = p_pass_id;
+
+  -- 19-1) 아직 지나지 않은 예약이 남아 있으면 지우지 않습니다.
+  if v_booked > 0 then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'booked',
+      'booked', v_booked,
+      'message', format('이 수강권으로 잡힌 예약이 %s건 있습니다. 예약을 먼저 취소한 뒤 삭제해 주세요.', v_booked)
+    );
+  end if;
+
+  v_kept := v_attended + v_noshow + v_canceled;
+
+  -- 19-2) 수강권 삭제 (reservations.pass_id 는 on delete set null)
+  delete from public.passes pa where pa.id = p_pass_id;
+
+  -- 19-3) 관리자 활동 로그에 삭제 이력 남기기 (실패해도 삭제 자체는 유지)
+  begin
+    v_actor_name := public.activity_current_actor_name();
+    insert into public.admin_activity_logs
+      (category, event_type, actor_id, actor_name,
+       target_user_id, target_name, summary, detail, metadata)
+    values
+      ('member', 'pass_deleted', v_actor, v_actor_name,
+       v_pass.user_id, v_name,
+       format('%s님이 %s님의 %s 수강권을 삭제했습니다.', v_actor_name, v_name, v_program),
+       format('사용 %s/%s회 · %s ~ %s', v_pass.used_sessions, v_pass.total_sessions,
+              to_char(v_pass.started_on, 'YYYY-MM-DD'), to_char(v_pass.expires_on, 'YYYY-MM-DD'))
+         || case when v_kept > 0
+                 then format(' · 예약 기록 %s건은 수강권 연결만 해제', v_kept)
+                 else '' end,
+       jsonb_build_object(
+         'pass_id',         p_pass_id,
+         'program_type',    v_pass.program_type,
+         'total_sessions',  v_pass.total_sessions,
+         'used_sessions',   v_pass.used_sessions,
+         'started_on',      v_pass.started_on,
+         'expires_on',      v_pass.expires_on,
+         'reservations_kept', v_kept
+       ));
+  exception when others then
+    raise warning 'admin_activity_logs(admin_delete_pass) 기록 실패: %', sqlerrm;
+  end;
+
+  return jsonb_build_object(
+    'ok', true,
+    'name', v_name,
+    'program_type', v_pass.program_type,
+    'total_sessions', v_pass.total_sessions,
+    'used_sessions', v_pass.used_sessions,
+    'reservations_kept', v_kept,
+    'message', '수강권을 삭제했습니다.'
+  );
+end;
+$$;
+
+comment on function public.admin_delete_pass(uuid) is
+  '관리자 수강권 삭제. 예약(booked)이 남아 있으면 삭제하지 않고 안내를 돌려주며, 출석·노쇼·취소 기록은 pass_id 만 null 로 두고 남깁니다.';
+
+revoke all on function public.admin_delete_pass(uuid) from public, anon;
+grant execute on function public.admin_delete_pass(uuid) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- 확인용
+-- select created_at, category, event_type, actor_name, target_name, summary
+--   from public.admin_activity_logs where event_type = 'pass_deleted' order by created_at desc;

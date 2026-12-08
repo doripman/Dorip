@@ -1000,6 +1000,9 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .pass-edit-grid .field > span { font-size: 11px; }
 .pass-edit-grid input, .pass-edit-grid select { padding: 9px 10px; font-size: 13.5px; }
 .pass-edit-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pass-edit-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.pass-delete { border-color: var(--danger-line); color: var(--danger-text); }
+.pass-delete:hover { background: var(--danger-soft); }
 .check-line { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .check-line input { width: 16px; height: 16px; accent-color: var(--accent); }
 

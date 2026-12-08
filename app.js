@@ -2054,7 +2054,12 @@
       '</div>' +
       '<div class="pass-edit-foot">' +
         '<label class="check-line"><input type="checkbox" name="active"' + (p.active ? ' checked' : '') + ' /> 사용 중</label>' +
-        '<button class="btn btn-primary btn-sm" type="submit">' + (isNew ? '추가하기' : '저장') + '</button>' +
+        '<div class="pass-edit-actions">' +
+          (isNew ? '' :
+            '<button class="btn btn-ghost btn-sm pass-delete" type="button" data-pass-delete="' + escapeHtml(p.id) +
+              '" data-member="' + escapeHtml(memberId) + '">수강권 삭제</button>') +
+          '<button class="btn btn-primary btn-sm" type="submit">' + (isNew ? '추가하기' : '저장') + '</button>' +
+        '</div>' +
       '</div>' +
       '<p class="form-msg" data-msg role="alert"></p>' +
     '</form>';
@@ -2127,6 +2132,52 @@
     }
   }
 
+  /* ---- 수강권 삭제 (두 번 확인 후 실행) ---- */
+  async function deletePass(passId, button) {
+    const pass = (state.adminPasses || []).find((p) => String(p.id) === String(passId));
+    if (!pass) return;
+
+    const member = (state.adminMembers || []).find((m) => String(m.id) === String(pass.user_id)) || {};
+    const memberName = member.name || (member.email || '').split('@')[0] || '회원';
+    const program = PROGRAM_LABEL[pass.program_type] || pass.program_type;
+    const label = memberName + ' 님의 ' + program + ' 수강권 (사용 ' +
+      (Number(pass.used_sessions) || 0) + '/' + pass.total_sessions + '회)';
+
+    /* 이 수강권으로 잡힌 예약이 남아 있으면 삭제하지 않습니다. */
+    const booked = passBooked(pass);
+    if (booked) {
+      setMsg($('#passSheetMsg'), '이 수강권으로 잡힌 예약이 ' + booked +
+        '건 있습니다. 예약을 먼저 취소한 뒤 삭제해 주세요.');
+      return;
+    }
+
+    /* 1차 확인 */
+    if (!window.confirm(label + '을 삭제할까요? 수강권 기록이 지워지며 되돌릴 수 없습니다.')) return;
+
+    /* 2차 확인 — 정말 지울지 한 번 더 묻고, 확인을 눌렀을 때만 삭제합니다. */
+    if (!window.confirm('마지막 확인입니다.\n\n' + label +
+      '을 정말 삭제하시겠습니까? 지난 출석·노쇼·취소 예약 기록은 남고 수강권 연결만 끊깁니다.')) return;
+
+    if (button) { button.disabled = true; button.textContent = '삭제 중…'; }
+    setMsg($('#passSheetMsg'), '');
+    try {
+      const res = await rpc('admin_delete_pass', { p_pass_id: passId });
+      if (!res || !res.ok) {
+        setMsg($('#passSheetMsg'), (res && res.message) || '수강권을 삭제하지 못했습니다.');
+        if (button) { button.disabled = false; button.textContent = '수강권 삭제'; }
+        return;
+      }
+      toast('수강권을 삭제했습니다.');
+      await ensureAdminMembers(true);
+      renderMembers();
+      openPassSheet(pass.user_id);
+      if (state.adminTab === 'schedule') loadAdminDay();
+    } catch (err) {
+      setMsg($('#passSheetMsg'), authErrorText(err));
+      if (button) { button.disabled = false; button.textContent = '수강권 삭제'; }
+    }
+  }
+
   /* ---- 활동 알림 (관리자 히스토리) ---- */
   const ACTIVITY_SEEN_KEY = 'dorip-activity-seen';
   const ACTIVITY_EVENTS = {
@@ -2134,6 +2185,7 @@
     member_approved:             { label: '승인',     tone: 'approve' },
     member_unapproved:           { label: '승인해제', tone: 'warn' },
     member_deleted:              { label: '삭제',     tone: 'cancel' },
+    pass_deleted:                { label: '수강권',   tone: 'cancel' },
     reservation_created:         { label: '예약',     tone: 'book' },
     reservation_proxy_created:   { label: '대리예약', tone: 'proxy' },
     reservation_canceled:        { label: '취소',     tone: 'cancel' },
@@ -2751,6 +2803,12 @@
       const memberDelete = t.closest('[data-member-delete]');
       if (memberDelete) {
         deleteMember(memberDelete.getAttribute('data-member-delete'), memberDelete);
+        return;
+      }
+
+      const passDelete = t.closest('[data-pass-delete]');
+      if (passDelete) {
+        deletePass(passDelete.getAttribute('data-pass-delete'), passDelete);
         return;
       }
 
