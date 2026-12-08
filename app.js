@@ -865,7 +865,7 @@
       const holiday = koreanHoliday(iso);
       const red = isKoreanRedDay(iso);
       const active = state.selDate === iso;
-      const label = i === 0 ? '오늘' : (i === 1 ? '내일' : (holiday ? holiday.label : WEEKDAYS[dow]));
+      const label = i === 0 ? '오늘' : (holiday ? holiday.label : WEEKDAYS[dow]);
       const title = fmtLong(iso) + (holiday ? ' · ' + holiday.name : '');
       html += '<button class="date-chip' + (active ? ' is-active' : '') + (bookedDates[iso] ? ' has' : '') +
         (red ? ' is-red-day' : '') +
@@ -893,7 +893,7 @@
       const holiday = koreanHoliday(iso);
       const red = isKoreanRedDay(iso);
       const active = state.adminDate === iso;
-      const label = i === 0 ? '오늘' : (i === 1 ? '내일' : (holiday ? holiday.label : WEEKDAYS[dow]));
+      const label = i === 0 ? '오늘' : (holiday ? holiday.label : WEEKDAYS[dow]);
       const title = fmtLong(iso) + (holiday ? ' · ' + holiday.name : '');
       html += '<button class="date-chip' + (active ? ' is-active' : '') +
         (red ? ' is-red-day' : '') +
