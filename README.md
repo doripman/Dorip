@@ -139,6 +139,7 @@ on conflict (version_id, weekday, start_hour) do update set slot_kind = excluded
 ## 9. 관리자 예약 알림 (웹 푸시)
 
 회원이 **새로 예약**하거나 **예약을 취소**하면 도립맨님 아이폰으로 알림이 옵니다. (알림을 누르면 관리자 화면이 열립니다)
+회원이 **회원가입을 신청**해도 같은 기기로 `도립 · 새 회원가입 신청` 알림이 옵니다. (누르면 관리자 화면)
 
 **아이폰에서 켜는 순서**
 
@@ -154,7 +155,7 @@ on conflict (version_id, weekday, start_hour) do update set slot_kind = excluded
 | 조각 | 위치 |
 | --- | --- |
 | 구독 저장 | `push_subscriptions` 표 (관리자 본인만 읽고 쓰기) |
-| 이벤트 감지 | `reservations` 트리거 `reservations_push_notify` (INSERT / 취소 UPDATE / DELETE) |
+| 이벤트 감지 | `reservations` 트리거 `reservations_push_notify` (INSERT / 취소 UPDATE / DELETE), `profiles` 트리거 `trg_notify_signup_push` (회원가입 INSERT) |
 | 발송 | Edge Function `send-reservation-push` (RFC 8291 aes128gcm + VAPID) |
 | 공개키 | `config.js` 의 `push.vapidPublicKey` |
 | 비밀키·웹훅 비밀값 | Supabase → Edge Functions → Secrets (`VAPID_PRIVATE_KEY`, `PUSH_WEBHOOK_SECRET` 등) |

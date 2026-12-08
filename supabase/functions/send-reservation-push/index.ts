@@ -5,6 +5,7 @@
      1) DB 트리거 (pg_net)  : 헤더 x-dorip-secret 이 맞아야 통과
         본문 { event: 'booked'|'canceled', name, slot_date, start_hour,
                duration_hours, program }
+             { event: 'signup', name, email }   ← 회원이 회원가입을 신청했을 때
      2) 관리자 앱의 '테스트 알림' 버튼 : 로그인한 관리자의 JWT 로 호출
         본문 { test: true }
 
@@ -244,7 +245,22 @@ function hhmm(hour: number) {
 }
 
 function eventPayload(body: Record<string, unknown>) {
+  const event = String(body.event || '');
   const name = String(body.name || '회원');
+
+  // 회원가입 신청 — 관리자 화면의 '회원' 탭에서 승인하러 갈 수 있게 관리자 화면으로 보냅니다.
+  if (event === 'signup') {
+    const email = String(body.email || '').trim();
+    return {
+      type: 'member.signup',
+      title: '도립 · 새 회원가입 신청',
+      body: `${name}님이 회원가입을 신청했습니다.${email ? ` (${email})` : ''}`,
+      url: './#/admin',
+      tag: 'dorip-signup',
+      ts: Date.now()
+    };
+  }
+
   const program = String(body.program || '수업');
   const startHour = Number(body.start_hour);
   const duration = Number(body.duration_hours) || 1;
@@ -253,7 +269,7 @@ function eventPayload(body: Record<string, unknown>) {
     ? `${hhmm(startHour)}–${hhmm(startHour + duration)}`
     : `${hhmm(startHour)}–${hhmm(startHour + 1)}`;
   const when = `${dateLabel}${weekday ? ` (${weekday})` : ''} ${timeLabel}`;
-  const canceled = String(body.event || '') === 'canceled';
+  const canceled = event === 'canceled';
 
   return {
     type: canceled ? 'reservation.canceled' : 'reservation.booked',
