@@ -1746,6 +1746,8 @@ declare
   v_name   text;
   v_abbr   text;
   v_total  integer;
+  v_used   integer;
+  v_booked integer;
   v_index  integer;
   v_url    text;
   v_secret text;
@@ -1802,20 +1804,24 @@ begin
                               where ps.program_type = v_row.program_type), '수업')
             end;
 
-  select pa.total_sessions into v_total
+  select pa.total_sessions, pa.used_sessions into v_total, v_used
     from public.passes pa
    where pa.id = v_row.pass_id;
   v_total := coalesce(v_total, 1);
+  v_used  := coalesce(v_used, 0);
 
-  -- 회차 = 같은 수강권에서 이 예약까지 몇 번째인지 (취소된 회차는 빼고 셉니다)
+  -- 회차 = 이미 차감된 회차(출석·노쇼, 웹앱 도입 전 수기 차감 포함) + 이 예약까지의 'booked' 예약 수
+  -- 트리거는 AFTER INSERT 이므로 지금 넣는 이 예약도 아래 개수에 포함됩니다.
+  -- used_sessions 를 더하지 않으면 수기로 회차를 써 온 회원이 1/10 부터 다시 세어집니다.
   if v_row.pass_id is not null then
-    select count(*)::integer into v_index
+    select count(*)::integer into v_booked
       from public.reservations y
      where y.pass_id = v_row.pass_id
-       and y.status <> 'canceled'
+       and y.status = 'booked'
        and (y.slot_date, y.start_hour) <= (v_row.slot_date, v_row.start_hour);
   end if;
-  if v_index is null or v_index < 1 then
+  v_index := v_used + coalesce(v_booked, 0);
+  if v_index < 1 then
     v_index := 1;
   end if;
 
