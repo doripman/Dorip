@@ -2146,7 +2146,7 @@
     /* 이 수강권으로 잡힌 예약이 남아 있으면 삭제하지 않습니다. */
     const booked = passBooked(pass);
     if (booked) {
-      setMsg($('#passSheetMsg'), '이 수강권으로 잡힌 예약이 ' + booked +
+      passSheetWarn('이 수강권으로 잡힌 예약이 ' + booked +
         '건 있습니다. 예약을 먼저 취소한 뒤 삭제해 주세요.');
       return;
     }
@@ -2163,7 +2163,7 @@
     try {
       const res = await rpc('admin_delete_pass', { p_pass_id: passId });
       if (!res || !res.ok) {
-        setMsg($('#passSheetMsg'), (res && res.message) || '수강권을 삭제하지 못했습니다.');
+        passSheetWarn((res && res.message) || '수강권을 삭제하지 못했습니다.');
         if (button) { button.disabled = false; button.textContent = '수강권 삭제'; }
         return;
       }
@@ -2173,9 +2173,17 @@
       openPassSheet(pass.user_id);
       if (state.adminTab === 'schedule') loadAdminDay();
     } catch (err) {
-      setMsg($('#passSheetMsg'), authErrorText(err));
+      passSheetWarn(authErrorText(err));
       if (button) { button.disabled = false; button.textContent = '수강권 삭제'; }
     }
+  }
+
+  /* 수강권 시트 안내 문구 — 시트 아래쪽에 있어도 보이게 스크롤합니다. */
+  function passSheetWarn(text) {
+    const el = $('#passSheetMsg');
+    setMsg(el, text);
+    if (!el || !el.scrollIntoView) return;
+    try { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (err) { /* 무시 */ }
   }
 
   /* ---- 활동 알림 (관리자 히스토리) ---- */
