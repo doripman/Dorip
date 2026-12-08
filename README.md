@@ -18,6 +18,7 @@ Supabase로 로그인 · 회원 승인 · **수강권 · 수업 예약** · 가�
 | `supabase/apps-script/Code.gs` | 예약을 구글 캘린더에 등록·삭제하는 Apps Script 웹앱 소스 (비밀값은 해시만) |
 | `supabase/2026-12-08-admin-activity-logs.sql` | 관리자 활동 알림 표·트리거·조회 함수만 따로 실행하는 파일(이미 적용됨) |
 | `supabase/2026-12-08-calendar-session-index.sql` | 캘린더 일정 제목의 회차 계산(사용 회차 + 예약 회차)을 고친 `sync_reservation_calendar()` 함수만 따로 실행하는 파일(이미 적용됨) |
+| `supabase/2026-12-08-app-session-index.sql` | 앱 화면(`내 예약` 카드·관리 하루 화면)의 회차 표시 계산을 캘린더와 같게 맞춘 `get_my_overview()`·`admin_day_schedule()` 함수만 따로 실행하는 파일(이미 적용됨) |
 | `manifest.webmanifest` · `sw.js` · `icons/` | 홈 화면에 앱처럼 설치하기(PWA) |
 | `README.md` | 이 문서 |
 
@@ -168,6 +169,7 @@ on conflict (version_id, weekday, start_hour) do update set slot_kind = excluded
 - DB: `reservations` 트리거 `reservations_calendar_sync` → `pg_net` → Apps Script 웹앱
 - 캘린더 작업: Apps Script `supabase/apps-script/Code.gs` (`CalendarApp`), 일정에는 `doripReservationId` 태그를 남겨 취소할 때 찾아 지웁니다.
 - 회차 계산: `passes.used_sessions`(출석·노쇼로 차감된 회차, 웹앱 도입 전 수기 차감 포함) + 같은 수강권에서 이 예약까지 남아 있는 `booked` 예약 수. 그래서 수기로 회차를 써 온 회원도 `10/10` 처럼 이어서 표시됩니다.
+- 앱 화면의 회차도 같은 식입니다: `greatest(0, used_sessions − 같은 수강권의 출석·노쇼 예약 수)` + 같은 수강권에서 이 예약까지의 `canceled` 아닌 예약 수. `내 예약` 카드의 `총 N회 중 M회째`와 관리 하루 화면의 `M/N회`가 캘린더 제목과 같은 숫자로 나오고, 예약이 출석으로 바뀌어도 숫자가 흔들리지 않습니다.
 - 비밀값: Apps Script 코드에는 비밀값의 SHA-256 해시만 있고, 실제 값은 Supabase `private_config` 에만 있습니다.
 - 배포: Apps Script 편집기에서 `배포 → 새 배포 → 웹앱`, 실행 계정 **나**, 액세스 권한 **모든 사용자**.
 - 확인: `select id, status_code, left(content, 300) from net._http_response order by id desc limit 5;`

@@ -596,13 +596,24 @@ begin
                    'pass_id', r.pass_id,
                    'pass_total', pa.total_sessions,
                    'pass_remaining', public.pass_remaining(r.pass_id),
-                   'session_index', case when r.pass_id is null then null else (
-                       select count(*)::integer
-                         from public.reservations y
-                        where y.pass_id = r.pass_id
-                          and y.status <> 'canceled'
-                          and (y.slot_date, y.start_hour) <= (r.slot_date, r.start_hour)
-                     ) end,
+                   -- 회차 = 수기로 차감한 초기 회차 + 이 예약까지 남아 있는 예약 수
+                   --   used_sessions 에는 웹앱 도입 전 수기 차감분과 출석·노쇼로 차감된
+                   --   웹앱 예약이 함께 들어 있으므로, 웹앱에서 이미 차감된 건을 빼고
+                   --   (slot_date, start_hour) 순서로 다시 세어 더합니다.
+                   --   이렇게 하면 예약이 attended 로 바뀌어도 회차 숫자가 흔들리지 않습니다.
+                   'session_index', case when r.pass_id is null then null else
+                     greatest(0,
+                       coalesce(pa.used_sessions, 0)
+                       - (select count(*)::integer
+                            from public.reservations y
+                           where y.pass_id = r.pass_id
+                             and y.status in ('attended', 'noshow')))
+                     + (select count(*)::integer
+                          from public.reservations y
+                         where y.pass_id = r.pass_id
+                           and y.status <> 'canceled'
+                           and (y.slot_date, y.start_hour) <= (r.slot_date, r.start_hour))
+                   end,
                    'can_cancel', (r.status = 'booked'
                                   and public.slot_start_at(r.slot_date, r.start_hour) - interval '2 hours' > now()),
                    'cancel_deadline', public.slot_start_at(r.slot_date, r.start_hour) - interval '2 hours'
@@ -1087,12 +1098,19 @@ begin
                               'duration_hours', r.duration_hours,
                               'status', r.status,
                               'start_hour', r.start_hour,
-                              'session_index', case when r.pass_id is null then null else (
-                                  select count(*)::integer from public.reservations y
-                                   where y.pass_id = r.pass_id
-                                     and y.status <> 'canceled'
-                                     and (y.slot_date, y.start_hour) <= (r.slot_date, r.start_hour)
-                                ) end,
+                              -- 회차 = 수기로 차감한 초기 회차 + 이 예약까지 남아 있는 예약 수
+                              --   (get_my_overview 와 같은 식)
+                              'session_index', case when r.pass_id is null then null else
+                                greatest(0,
+                                  coalesce(pa.used_sessions, 0)
+                                  - (select count(*)::integer from public.reservations y
+                                      where y.pass_id = r.pass_id
+                                        and y.status in ('attended', 'noshow')))
+                                + (select count(*)::integer from public.reservations y
+                                     where y.pass_id = r.pass_id
+                                       and y.status <> 'canceled'
+                                       and (y.slot_date, y.start_hour) <= (r.slot_date, r.start_hour))
+                              end,
                               'pass_total', pa.total_sessions,
                               'pass_remaining', public.pass_remaining(r.pass_id),
                               'pass_expires_on', pa.expires_on
