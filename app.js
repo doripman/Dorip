@@ -801,13 +801,14 @@
 
     // 관리자 본인은 수강권 없이 모든 수업을 예약할 수 있습니다.
     const adminFree = isAdmin(state.profile);
-    if (adminNote) adminNote.hidden = !adminFree;
 
     const passes = (state.overview && state.overview.passes) || [];
     if (note) note.textContent = passes.length ? passes.length + '개' : '';
 
     if (!passes.length) {
       grid.innerHTML = '';
+      // 수강권이 없을 때는 아래 빈 칸 문구가 같은 안내를 하므로 관리자 안내 줄은 숨깁니다.
+      if (adminNote) adminNote.hidden = true;
       if (empty) {
         empty.hidden = false;
         empty.textContent = adminFree
@@ -817,6 +818,7 @@
       return;
     }
     if (empty) empty.hidden = true;
+    if (adminNote) adminNote.hidden = !adminFree;
 
     grid.innerHTML = passes.map((p) => {
       const total = Number(p.total) || 0;
@@ -1050,9 +1052,9 @@
       const disabled = !!reason;
       if (!disabled) any = true;
 
-      const passText = pass
-        ? '총 ' + pass.total + '회 중 ' + pass.used + '회 사용' + (Number(pass.booked) ? ' · 예약 ' + pass.booked + '회' : '')
-        : '수강권 없이 예약 (관리자)';
+      const passText = adminFree
+        ? '수강권 없이 예약 (관리자)'
+        : (pass ? '총 ' + pass.total + '회 중 ' + pass.used + '회 사용' + (Number(pass.booked) ? ' · 예약 ' + pass.booked + '회' : '') : '');
 
       html += '<button class="option-btn" type="button" ' + (disabled ? 'disabled' : '') +
         ' data-book-program="' + program + '" data-book-hour="' + slot.start_hour + '">' +
