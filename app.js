@@ -2118,11 +2118,12 @@
           }).join('')
         : '<span class="badge">수강권 없음</span>';
 
-      const approveBtn = m.role === 'admin'
-        ? '<span class="member-note">관리자 계정</span>'
-        : '<button class="btn btn-sm ' + (m.approved ? 'btn-danger' : 'btn-primary') + '" type="button" data-approve="' +
-            escapeHtml(m.id) + '" data-next="' + (m.approved ? 'false' : 'true') + '">' +
-            (m.approved ? '승인 취소' : '승인') + '</button>';
+      /* 카드 오른쪽 — 핵심 버튼 1개 + ••• 더보기 (나머지 메뉴는 시트에서) */
+      const primaryBtn = (!m.approved && m.role !== 'admin')
+        ? '<button class="btn btn-primary btn-sm" type="button" data-approve="' + escapeHtml(m.id) + '" data-next="true">승인</button>'
+        : '<button class="btn btn-ghost btn-sm" type="button" data-member-pass="' + escapeHtml(m.id) + '">수강권</button>';
+      const moreBtn = '<button class="btn btn-ghost btn-sm member-more" type="button" data-member-more="' + escapeHtml(m.id) +
+        '" aria-haspopup="dialog" aria-label="' + escapeHtml(name) + ' 님 더보기">•••</button>';
 
       const car = String(m.car_number || '').trim();
       const carLine = '<span class="member-car' + (car ? ' is-set' : '') + '">' +
@@ -2136,15 +2137,39 @@
             carLine +
             '<div class="member-passes">' + passChips + '</div>' +
           '</div>' +
-          '<div class="member-actions">' + approveBtn +
-            '<button class="btn btn-ghost btn-sm" type="button" data-member-car="' + escapeHtml(m.id) + '">차량번호</button>' +
-            '<button class="btn btn-ghost btn-sm" type="button" data-member-name="' + escapeHtml(m.id) + '">이름 변경</button>' +
-            '<button class="btn btn-ghost btn-sm" type="button" data-member-pass="' + escapeHtml(m.id) + '">수강권</button>' +
-            (m.role === 'admin' ? '' :
-              '<button class="btn btn-ghost btn-sm member-delete" type="button" data-member-delete="' + escapeHtml(m.id) + '">삭제</button>') +
-          '</div>' +
+          '<div class="member-actions">' + primaryBtn + moreBtn + '</div>' +
         '</div>';
     }).join('');
+  }
+
+  /* 회원 카드 ••• 더보기 — 나머지 관리 메뉴를 시트로 엽니다 */
+  function openMemberMenu(button) {
+    const id = button.getAttribute('data-member-more');
+    const member = (state.adminMembers || []).find((m) => String(m.id) === String(id));
+    const sheet = $('#memberMenuSheet');
+    const list = $('#memberMenuList');
+    if (!member || !sheet || !list) return;
+
+    const isAdminRow = member.role === 'admin';
+    const name = member.name || (member.email || '').split('@')[0] || '회원';
+    const title = $('#memberMenuTitle');
+    if (title) title.textContent = name + ' 님';
+
+    const mid = escapeHtml(member.id);
+    const car = String(member.car_number || '').trim();
+    const rows = [];
+    rows.push('<button class="member-menu-item" type="button" data-member-car="' + mid + '">' +
+      '<span>차량번호</span><em>' + (car ? escapeHtml(car) : '등록 안 됨') + '</em></button>');
+    rows.push('<button class="member-menu-item" type="button" data-member-name="' + mid + '">' +
+      '<span>이름 변경</span></button>');
+    if (!isAdminRow) {
+      rows.push('<button class="member-menu-item" type="button" data-approve="' + mid + '" data-next="' +
+        (member.approved ? 'false' : 'true') + '"><span>' + (member.approved ? '승인 취소' : '승인') + '</span></button>');
+      rows.push('<button class="member-menu-item is-danger" type="button" data-member-delete="' + mid + '">' +
+        '<span>삭제</span></button>');
+    }
+    list.innerHTML = rows.join('');
+    if (!sheet.open) sheet.showModal();
   }
 
   async function toggleApprove(button) {
@@ -3002,7 +3027,7 @@
   }
 
   function initSheets() {
-    ['bookSheet', 'cancelSheet', 'manualSheet', 'privateSheet', 'passSheet', 'nameSheet', 'carSheet', 'activitySheet'].forEach((id) => {
+    ['bookSheet', 'cancelSheet', 'manualSheet', 'privateSheet', 'passSheet', 'nameSheet', 'carSheet', 'activitySheet', 'memberMenuSheet'].forEach((id) => {
       const dlg = document.getElementById(id);
       if (!dlg) return;
       dlg.addEventListener('click', (ev) => {
@@ -3229,6 +3254,15 @@
 
       const cancelRes = t.closest('[data-cancel-res]');
       if (cancelRes) { openCancelSheet(cancelRes.getAttribute('data-cancel-res')); return; }
+
+      const memberMore = t.closest('[data-member-more]');
+      if (memberMore) { openMemberMenu(memberMore); return; }
+
+      /* 더보기 시트의 항목 — 먼저 시트를 닫고 아래 기존 처리로 넘깁니다 */
+      if (t.closest('#memberMenuList')) {
+        const menuSheet = $('#memberMenuSheet');
+        if (menuSheet && menuSheet.open) menuSheet.close();
+      }
 
       const approve = t.closest('[data-approve]');
       if (approve) { toggleApprove(approve); return; }
