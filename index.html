@@ -25,7 +25,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/DAEAM_LEE_TAE_JOON.woff2" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="styles.css?v=34" />
+<link rel="stylesheet" href="styles.css?v=35" />
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -519,6 +519,26 @@
           <p class="fineprint">유효기간은 결제일이 아니라 첫 수업(1회차)을 시작한 날부터 계산됩니다.</p>
         </section>
 
+        <!-- 차량번호(주차) — 한 번 적으면 예약마다 그대로 이어집니다 (2026-12-09) -->
+        <section class="my-block" id="carBlock">
+          <div class="block-head">
+            <h3>차량번호</h3>
+            <span class="block-note" id="carStateNote"></span>
+          </div>
+          <form id="myCarForm" class="car-form" novalidate>
+            <label class="field">
+              <span>주차할 때 쓰는 차량번호</span>
+              <input type="text" name="car_number" maxlength="20" autocomplete="off" enterkeyhint="done" placeholder="예: 12가 3456" />
+              <span class="field-hint">한 번 적어 두면 예약할 때마다 따로 적지 않아도 됩니다. 주차하지 않으면 비워 두세요.</span>
+            </label>
+            <p class="form-msg" data-msg role="alert"></p>
+            <div class="car-actions">
+              <button class="btn btn-primary btn-sm" type="submit">저장</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="myCarClearBtn" hidden>비우기</button>
+            </div>
+          </form>
+        </section>
+
         <section class="my-block">
           <div class="block-head">
             <h3>예약하기</h3>
@@ -872,6 +892,31 @@
   </div>
 </dialog>
 
+<dialog class="sheet sheet-narrow" id="carSheet">
+  <div class="sheet-inner">
+    <header class="sheet-head">
+      <div>
+        <p class="sheet-eyebrow">차량번호</p>
+        <h3 id="carSheetTitle">차량번호</h3>
+      </div>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <form id="carForm" class="sheet-body" novalidate>
+      <label class="field">
+        <span>차량번호</span>
+        <input type="text" name="car_number" maxlength="20" autocomplete="off" enterkeyhint="done" placeholder="예: 12가 3456" />
+        <span class="field-hint">저장해 두면 이 회원의 예약마다 구글 캘린더 메모에 함께 표시됩니다. 칸을 비우고 저장하면 지워집니다.</span>
+      </label>
+      <p class="form-msg" data-msg role="alert"></p>
+      <div class="sheet-actions">
+        <button class="btn btn-ghost" type="button" id="carClearBtn" hidden>비우기</button>
+        <button class="btn btn-ghost" type="button" data-close-sheet>닫기</button>
+        <button class="btn btn-primary" type="submit">저장</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 <dialog class="sheet sheet-narrow" id="confirmSheet">
   <div class="sheet-inner">
     <header class="sheet-head">
@@ -925,6 +970,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
 <script src="config.js?v=21"></script>
-<script src="app.js?v=36"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

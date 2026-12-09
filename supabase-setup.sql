@@ -15,6 +15,8 @@
 --   7. 예약 → 구글 캘린더 자동 등록·삭제 — reservations_calendar_sync 트리거 (15번)
 --   8. 관리자 활동 로그(알림 창) — 가입·승인·예약·취소·출석·차단 자동 기록 (16번, 2026-12-08)
 --   9. 관리자 회원 삭제·수강권 삭제 — admin_delete_member·admin_delete_pass (18·19번, 2026-12-08)
+--  10. 회원 차량번호(주차) — profiles.car_number · save_my_car_number · admin_save_car_number (20번, 2026-12-09)
+--      한 번 적으면 예약마다 그대로 이어지고, 구글 캘린더는 제목 그대로 두고 메모(설명)에만 차량번호를 넣습니다.
 -- =============================================================================
 
 create extension if not exists pgcrypto;
@@ -28,6 +30,7 @@ create table if not exists public.profiles (
   name        text,
   approved    boolean not null default false,   -- 도립맨님이 승인해야 true
   role        text    not null default 'member' check (role in ('member', 'admin')),
+  car_number  text,                             -- 차량번호(주차). 없으면 null (2026-12-09)
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
@@ -35,6 +38,13 @@ create table if not exists public.profiles (
 comment on table  public.profiles is '도립 물구나무 훈련소 회원 프로필';
 comment on column public.profiles.approved is '관리자가 승인하면 true (예약·가이드북 이용 가능)';
 comment on column public.profiles.role is 'member | admin';
+
+-- 차량번호(주차) — 2026-12-09 추가
+--   한 번 적어 두면 예약마다 따로 적지 않아도 그대로 이어집니다.
+--   구글 캘린더 일정에는 제목이 아니라 메모(설명)에만 표시합니다.
+--   비워 두면(주차하지 않는 회원) null 로 두고 아무 곳에도 표시하지 않습니다.
+alter table public.profiles add column if not exists car_number text;
+comment on column public.profiles.car_number is '회원 차량번호(주차용). 앞뒤 공백 제거, 빈 값은 null. 예약 캘린더 메모에만 표시';
 
 -- =============================================================================
 -- 2) 가이드북 영상
@@ -424,6 +434,20 @@ as $$
    where p.id = p_pass_id;
 $$;
 
+-- 차량번호 정리 (2026-12-09)
+--   앞뒤 공백을 지우고, 사이의 여러 공백·줄바꿈은 한 칸으로 줄입니다.
+--   빈 칸(공백만 있는 값 포함)은 null → '차량번호 없음'으로 저장됩니다.
+--   길이는 20자까지만 (예: '12가 3456', '서울 12가 3456')
+create or replace function public.normalize_car_number(p_text text)
+returns text
+language sql
+immutable
+as $$
+  select left(nullif(btrim(regexp_replace(coalesce(p_text, ''), '\s+', ' ', 'g')), ''), 20);
+$$;
+
+comment on function public.normalize_car_number(text) is '차량번호 정리 — 공백 정리·빈 값 null·20자 제한';
+
 -- =============================================================================
 -- 6) 회원가입 → 프로필 자동 생성
 -- =============================================================================
@@ -583,7 +607,9 @@ begin
         'name',  coalesce(nullif(p.name, ''), split_part(coalesce(p.email, ''), '@', 1), '회원'),
         'email', p.email,
         'approved', p.approved,
-        'role', p.role
+        'role', p.role,
+        -- 차량번호 — 회원 화면의 '차량번호' 칸에 그대로 채워 보여 줍니다 (없으면 null)
+        'car_number', p.car_number
       )
       from public.profiles p where p.id = v_uid
     ),
@@ -1165,6 +1191,8 @@ begin
                               'name', coalesce(nullif(p.name, ''), split_part(coalesce(p.email, ''), '@', 1), '회원'),
                               'email', p.email,
                               'phone', null,
+                              -- 차량번호 — 관리자가 그 회원의 주차 여부와 번호를 바로 보도록 (없으면 null)
+                              'car_number', p.car_number,
                               'program_type', r.program_type,
                               'label', ps.label_ko,
                               'duration_hours', r.duration_hours,
@@ -1890,6 +1918,7 @@ declare
   v_row     public.reservations%rowtype;
   v_event   text;
   v_name    text;
+  v_car     text;
   v_program text;
   v_url     text;
   v_secret  text;
@@ -1917,8 +1946,9 @@ begin
     v_event := 'canceled';
   end if;
 
-  select coalesce(nullif(p.name, ''), split_part(coalesce(p.email, ''), '@', 1), '회원')
-    into v_name
+  select coalesce(nullif(p.name, ''), split_part(coalesce(p.email, ''), '@', 1), '회원'),
+         p.car_number
+    into v_name, v_car
     from public.profiles p
    where p.id = v_row.user_id;
 
@@ -1940,7 +1970,9 @@ begin
     'slot_date',      v_row.slot_date,
     'start_hour',     v_row.start_hour,
     'duration_hours', v_row.duration_hours,
-    'program',        coalesce(v_program, '수업')
+    'program',        coalesce(v_program, '수업'),
+    -- 차량번호 — 있을 때만 관리자 알림 본문에 참고로 함께 보입니다 (없으면 null)
+    'car_number',     v_car
   );
 
   -- 알림이 실패해도 예약·취소 자체는 그대로 저장되게 합니다.
@@ -2007,6 +2039,92 @@ values
   ('calendar_webhook_secret', encode(gen_random_bytes(32), 'hex'))
 on conflict (key) do nothing;
 
+-- 15-1) 일정에 넣을 값 만들기 (제목 · 시작 · 종료 · 메모) -----------------------
+--    제목(summary)에는 차량번호를 절대로 넣지 않습니다.
+--    차량번호는 메모(설명, description)에만, 있을 때만 한 줄로 넣습니다.
+--      예) 제목: 김형진님 60 2/5
+--          메모: 도립 물구나무 훈련소 · 웹앱 예약 자동 등록
+--                차량번호: 12가 3456
+--    sync_reservation_calendar()(예약 1건)와 refresh_member_calendar()(차량번호를 바꾼
+--    회원의 앞으로의 예약)가 이 함수를 함께 쓰므로 두 곳의 제목·메모가 갈라지지 않습니다.
+create or replace function public.calendar_event_fields(p_res public.reservations)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_name   text;
+  v_car    text;
+  v_abbr   text;
+  v_total  integer;
+  v_used   integer;
+  v_booked integer;
+  v_index  integer;
+  v_title  text;
+  v_desc   text;
+begin
+  select coalesce(nullif(p.name, ''), split_part(coalesce(p.email, ''), '@', 1), '회원'),
+         nullif(btrim(coalesce(p.car_number, '')), '')
+    into v_name, v_car
+    from public.profiles p
+   where p.id = p_res.user_id;
+
+  v_abbr := case p_res.program_type
+              when '60'      then '60'
+              when '120'     then '120'
+              when 'yoga'    then '도립요가'
+              when 'free'    then '자율'
+              when 'private' then '1:1'
+              else coalesce((select ps.label_ko from public.program_settings ps
+                              where ps.program_type = p_res.program_type), '수업')
+            end;
+
+  if p_res.pass_id is null then
+    -- 수강권 없이 잡은 예약(관리자 본인)은 회차 없이 '이름님 프로그램' 으로.
+    v_title := format('%s님 %s', coalesce(v_name, '회원'), v_abbr);
+  else
+    select pa.total_sessions, pa.used_sessions into v_total, v_used
+      from public.passes pa
+     where pa.id = p_res.pass_id;
+    v_total := coalesce(v_total, 1);
+    v_used  := coalesce(v_used, 0);
+
+    -- 회차 = 이미 차감된 회차(출석·노쇼, 웹앱 도입 전 수기 차감 포함) + 이 예약까지의 'booked' 예약 수
+    select count(*)::integer into v_booked
+      from public.reservations y
+     where y.pass_id = p_res.pass_id
+       and y.status = 'booked'
+       and (y.slot_date, y.start_hour) <= (p_res.slot_date, p_res.start_hour);
+    v_index := v_used + coalesce(v_booked, 0);
+    if v_index < 1 then
+      v_index := 1;
+    end if;
+
+    v_title := format('%s님 %s %s/%s', coalesce(v_name, '회원'), v_abbr, v_index, v_total);
+  end if;
+
+  -- 메모(설명) — 차량번호는 여기에만 넣습니다.
+  v_desc := '도립 물구나무 훈련소 · 웹앱 예약 자동 등록'
+            || case when v_car is not null then E'\n차량번호: ' || v_car else '' end;
+
+  return jsonb_build_object(
+    'title',       v_title,
+    'start',       to_char(p_res.slot_date + make_interval(hours => p_res.start_hour),
+                           'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00',
+    'end',         to_char(p_res.slot_date + make_interval(hours => p_res.start_hour + p_res.duration_hours),
+                           'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00',
+    'description', v_desc,
+    'car_number',  v_car
+  );
+end;
+$$;
+
+comment on function public.calendar_event_fields(public.reservations) is
+  '예약 1건의 캘린더 제목·시작·종료·메모. 차량번호는 제목이 아니라 메모에만 넣습니다.';
+
+-- 15-2) 예약 1건을 구글 캘린더에 반영 (트리거가 부릅니다) -----------------------
 create or replace function public.sync_reservation_calendar()
 returns trigger
 language plpgsql
@@ -2016,17 +2134,9 @@ as $$
 declare
   v_row    public.reservations%rowtype;
   v_action text;
-  v_name   text;
-  v_abbr   text;
-  v_total  integer;
-  v_used   integer;
-  v_booked integer;
-  v_index  integer;
   v_url    text;
   v_secret text;
-  v_title  text;
-  v_start  text;
-  v_end    text;
+  v_fields jsonb;
   v_body   jsonb;
 begin
   -- 어떤 변화가 캘린더에 반영되어야 하는지 고릅니다.
@@ -2063,61 +2173,17 @@ begin
     return case when tg_op = 'DELETE' then old else new end;
   end if;
 
-  select coalesce(nullif(p.name, ''), split_part(coalesce(p.email, ''), '@', 1), '회원')
-    into v_name
-    from public.profiles p
-   where p.id = v_row.user_id;
-
-  v_abbr := case v_row.program_type
-              when '60'      then '60'
-              when '120'     then '120'
-              when 'yoga'    then '도립요가'
-              when 'free'    then '자율'
-              when 'private' then '1:1'
-              else coalesce((select ps.label_ko from public.program_settings ps
-                              where ps.program_type = v_row.program_type), '수업')
-            end;
-
-  v_start := to_char(v_row.slot_date + make_interval(hours => v_row.start_hour),
-                     'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00';
-  v_end   := to_char(v_row.slot_date + make_interval(hours => v_row.start_hour + v_row.duration_hours),
-                     'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00';
-
-  if v_row.pass_id is null then
-    -- 수강권 없이 잡은 예약(관리자 본인)은 회차 없이 '이름님 프로그램' 으로.
-    v_title := format('%s님 %s', coalesce(v_name, '회원'), v_abbr);
-  else
-    select pa.total_sessions, pa.used_sessions into v_total, v_used
-      from public.passes pa
-     where pa.id = v_row.pass_id;
-    v_total := coalesce(v_total, 1);
-    v_used  := coalesce(v_used, 0);
-
-    -- 회차 = 이미 차감된 회차(출석·노쇼, 웹앱 도입 전 수기 차감 포함) + 이 예약까지의 'booked' 예약 수
-    -- 트리거는 AFTER INSERT 이므로 지금 넣는 이 예약도 아래 개수에 포함됩니다.
-    -- used_sessions 를 더하지 않으면 수기로 회차를 써 온 회원이 1/10 부터 다시 세어집니다.
-    select count(*)::integer into v_booked
-      from public.reservations y
-     where y.pass_id = v_row.pass_id
-       and y.status = 'booked'
-       and (y.slot_date, y.start_hour) <= (v_row.slot_date, v_row.start_hour);
-    v_index := v_used + coalesce(v_booked, 0);
-    if v_index < 1 then
-      v_index := 1;
-    end if;
-
-    v_title := format('%s님 %s %s/%s', coalesce(v_name, '회원'), v_abbr, v_index, v_total);
-  end if;
+  v_fields := public.calendar_event_fields(v_row);
 
   v_body := jsonb_build_object(
     'secret',         v_secret,
     'action',         v_action,
     'reservation_id', v_row.id,
-    'title',          v_title,
-    'start',          v_start,
-    'end',            v_end,
+    'title',          v_fields ->> 'title',
+    'start',          v_fields ->> 'start',
+    'end',            v_fields ->> 'end',
     'slot_date',      v_row.slot_date,
-    'description',    '도립 물구나무 훈련소 · 웹앱 예약 자동 등록'
+    'description',    v_fields ->> 'description'
   );
 
   -- 캘린더 연동이 실패해도 예약·취소 자체는 그대로 저장되게 합니다.
@@ -2136,14 +2202,82 @@ begin
 end;
 $$;
 
+-- 15-3) 차량번호를 바꾼 회원의 앞으로의 예약 일정을 다시 맞춥니다 -----------------
+--    캘린더 메모는 일정을 만들 때 들어가므로, 차량번호를 새로 적거나 지우면
+--    이미 만들어진 앞으로의 일정(booked)을 같은 값으로 다시 써서 메모를 맞춥니다.
+--    (Apps Script 는 같은 예약 id 의 일정을 지우고 새로 만들므로 중복이 생기지 않습니다)
+create or replace function public.refresh_member_calendar(p_user_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public, net, extensions
+as $$
+declare
+  v_url    text;
+  v_secret text;
+  v_res    public.reservations%rowtype;
+  v_fields jsonb;
+  v_count  integer := 0;
+begin
+  if p_user_id is null then
+    return 0;
+  end if;
+
+  select c.value into v_url    from public.private_config c where c.key = 'calendar_function_url';
+  select c.value into v_secret from public.private_config c where c.key = 'calendar_webhook_secret';
+
+  if v_url is null or v_url = '' or v_secret is null or v_secret = '' then
+    return 0;
+  end if;
+
+  for v_res in
+    select r.*
+      from public.reservations r
+     where r.user_id = p_user_id
+       and r.status = 'booked'
+       and r.slot_date >= public.kst_today()
+     order by r.slot_date, r.start_hour
+  loop
+    v_fields := public.calendar_event_fields(v_res);
+    begin
+      perform net.http_post(
+        url    := v_url,
+        body   := jsonb_build_object(
+                    'secret',         v_secret,
+                    'action',         'create',
+                    'reservation_id', v_res.id,
+                    'title',          v_fields ->> 'title',
+                    'start',          v_fields ->> 'start',
+                    'end',            v_fields ->> 'end',
+                    'slot_date',      v_res.slot_date,
+                    'description',    v_fields ->> 'description'
+                  ),
+        headers := jsonb_build_object('Content-Type', 'application/json'),
+        timeout_milliseconds := 8000
+      );
+      v_count := v_count + 1;
+    exception when others then
+      raise warning 'refresh_member_calendar 호출 실패: %', sqlerrm;
+    end;
+  end loop;
+
+  return v_count;
+end;
+$$;
+
+comment on function public.refresh_member_calendar(uuid) is
+  '회원의 앞으로의 예약(booked) 캘린더 일정을 지금 회원 정보(차량번호 포함)로 다시 씁니다.';
+
 drop trigger if exists reservations_calendar_sync on public.reservations;
 create trigger reservations_calendar_sync
   after insert or update of status or delete on public.reservations
   for each row execute function public.sync_reservation_calendar();
 
 revoke all on function public.sync_reservation_calendar() from public, anon, authenticated;
+revoke all on function public.calendar_event_fields(public.reservations) from public, anon, authenticated;
+revoke all on function public.refresh_member_calendar(uuid) from public, anon, authenticated;
 
--- 15-1) 확인용 -----------------------------------------------------------------
+-- 15-4) 확인용 -----------------------------------------------------------------
 -- select key, (value <> '') as has_value from public.private_config where key like 'calendar%';
 -- select id, status_code, left(content, 300) as content, error_msg
 --   from net._http_response order by id desc limit 5;   -- 최근 캘린더 연동 호출 결과
@@ -3176,6 +3310,114 @@ comment on function public.admin_delete_pass(uuid) is
 
 revoke all on function public.admin_delete_pass(uuid) from public, anon;
 grant execute on function public.admin_delete_pass(uuid) to authenticated;
+
+-- =============================================================================
+-- 20) 회원 차량번호(주차) — 2026-12-09 추가
+--     한 번 적어 두면 예약마다 따로 적지 않아도 그대로 이어집니다.
+--     예약할 때 체크하는 칸은 두지 않습니다 — 회원 정보(profiles.car_number)에만 저장됩니다.
+--     비워서 저장하면 null 이 되어 이후 예약부터는 차량번호가 빠집니다.
+-- =============================================================================
+
+-- 20-1) 회원 본인 차량번호 저장·수정·비우기 -----------------------------------
+create or replace function public.save_my_car_number(p_car_number text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_car text;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'auth', 'message', '로그인이 필요합니다.');
+  end if;
+
+  if not exists (select 1 from public.profiles where id = v_uid) then
+    return jsonb_build_object('ok', false, 'code', 'profile', 'message', '회원 정보를 찾을 수 없습니다.');
+  end if;
+
+  v_car := public.normalize_car_number(p_car_number);
+
+  update public.profiles
+     set car_number = v_car
+   where id = v_uid;
+
+  -- 앞으로의 예약 일정 메모도 지금 값으로 다시 맞춥니다 (실패해도 저장은 그대로).
+  begin
+    perform public.refresh_member_calendar(v_uid);
+  exception when others then
+    raise warning 'refresh_member_calendar(회원) 실패: %', sqlerrm;
+  end;
+
+  return jsonb_build_object(
+    'ok', true,
+    'car_number', v_car,
+    'message', case when v_car is null then '차량번호를 비웠습니다.' else '차량번호를 저장했습니다.' end
+  );
+end;
+$$;
+
+comment on function public.save_my_car_number(text) is
+  '회원 본인 차량번호 저장·수정·비우기(빈 칸이면 null). 바꾼 뒤 앞으로의 예약 캘린더 메모를 다시 맞춥니다.';
+
+-- 20-2) 관리자가 회원 차량번호를 넣고 빼기 --------------------------------------
+create or replace function public.admin_save_car_number(p_user_id uuid, p_car_number text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_name text;
+  v_car  text;
+begin
+  if not public.is_admin() then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', '관리자만 할 수 있습니다.');
+  end if;
+
+  if p_user_id is null then
+    return jsonb_build_object('ok', false, 'code', 'user', 'message', '회원을 골라 주세요.');
+  end if;
+
+  select coalesce(nullif(p.name, ''), split_part(coalesce(p.email, ''), '@', 1), '회원')
+    into v_name
+    from public.profiles p
+   where p.id = p_user_id;
+
+  if v_name is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', '회원을 찾을 수 없습니다.');
+  end if;
+
+  v_car := public.normalize_car_number(p_car_number);
+
+  update public.profiles
+     set car_number = v_car
+   where id = p_user_id;
+
+  begin
+    perform public.refresh_member_calendar(p_user_id);
+  exception when others then
+    raise warning 'refresh_member_calendar(관리자) 실패: %', sqlerrm;
+  end;
+
+  return jsonb_build_object(
+    'ok', true,
+    'user_id', p_user_id,
+    'name', v_name,
+    'car_number', v_car,
+    'message', case when v_car is null then '차량번호를 비웠습니다.' else '차량번호를 저장했습니다.' end
+  );
+end;
+$$;
+
+comment on function public.admin_save_car_number(uuid, text) is
+  '관리자가 회원 차량번호를 저장·수정·비우기(null). 바꾼 뒤 그 회원의 앞으로의 예약 캘린더 메모를 다시 맞춥니다.';
+
+revoke all on function public.save_my_car_number(text) from public, anon;
+revoke all on function public.admin_save_car_number(uuid, text) from public, anon;
+grant execute on function public.save_my_car_number(text) to authenticated;
+grant execute on function public.admin_save_car_number(uuid, text) to authenticated;
 
 notify pgrst, 'reload schema';
 

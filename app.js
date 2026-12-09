@@ -136,6 +136,8 @@
     passCtx: null,
     nameCtx: null,
     nameSaving: false,
+    carCtx: null,
+    carSaving: false,
     manualCtx: null
   };
 
@@ -576,7 +578,7 @@
     try {
       const rows = await query(
         state.sb.from('profiles')
-          .select('id,name,email,approved,role,created_at')
+          .select('id,name,email,approved,role,created_at,car_number')
           .eq('id', state.user.id)
           .maybeSingle()
       );
@@ -740,6 +742,8 @@
     $('#myGate').hidden = true;
     bodyEl.hidden = false;
 
+    renderCarBlock();
+
     $('#myHello').textContent = displayName() + '님';
     $('#mySub').textContent = state.overview
       ? '오늘 ' + fmtLong(state.overview.today) + ' · 예약은 2주 앞까지'
@@ -788,10 +792,53 @@
       state.myLoading = false;
     }
     renderPasses();
+    renderCarBlock();
     renderDateStrip();
     renderSlots();
     renderBookings();
     if (state.myError) toast(state.myError);
+  }
+
+  /* ---- 차량번호(주차) ---- */
+  /*  예약할 때마다 체크하는 칸은 없습니다. 여기에 한 번 적어 두면
+      예약마다 그대로 이어지고, 구글 캘린더 일정 메모에만 함께 표시됩니다. */
+  function renderCarBlock() {
+    const form = $('#myCarForm');
+    if (!form) return;
+    const input = form.elements.car_number;
+    if (!input) return;
+    const car = (state.profile && state.profile.car_number) || '';
+    // 다른 값을 입력하는 중이면 건드리지 않습니다.
+    if (document.activeElement !== input) input.value = car;
+    const note = $('#carStateNote');
+    if (note) note.textContent = car ? '저장됨' : '';
+    const clearBtn = $('#myCarClearBtn');
+    if (clearBtn) clearBtn.hidden = !car;
+  }
+
+  async function submitMyCar(form) {
+    const input = form.elements.car_number;
+    const msg = form.querySelector('[data-msg]');
+    const btn = form.querySelector('button[type="submit"]');
+    if (!state.sb || !state.user) { setMsg(msg, '로그인이 필요합니다.'); return; }
+    if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+    setMsg(msg, '');
+    try {
+      const res = await rpc('save_my_car_number', { p_car_number: input ? input.value.trim() : '' });
+      if (!res || !res.ok) {
+        setMsg(msg, (res && res.message) || '차량번호를 저장하지 못했습니다.');
+        return;
+      }
+      if (state.profile) state.profile.car_number = res.car_number;
+      if (state.overview && state.overview.profile) state.overview.profile.car_number = res.car_number;
+      if (input) input.value = res.car_number || '';
+      renderCarBlock();
+      toast(res.message || '차량번호를 저장했습니다.');
+    } catch (err) {
+      setMsg(msg, authErrorText(err));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '저장'; }
+    }
   }
 
   function renderPasses() {
@@ -1421,6 +1468,7 @@
         const sessionText = r.session_index && r.pass_total
           ? r.session_index + '/' + r.pass_total + '회'
           : (r.pass_total == null ? '수강권 없이' : '');
+        const carText = r.car_number ? ' · 차량 ' + escapeHtml(r.car_number) : '';
         const actions = statusActions(r);
         return '<div class="aperson">' +
           '<div class="ap-line">' +
@@ -1429,7 +1477,7 @@
             '<span class="ap-meta">' + escapeHtml(r.label) + (isStart ? '' : ' · ' + hh(r.start_hour) + '부터') + '</span>' +
           '</div>' +
           '<div class="ap-line">' +
-            '<span class="ap-meta">' + escapeHtml(sessionText) + '</span>' +
+            '<span class="ap-meta">' + escapeHtml(sessionText) + carText + '</span>' +
             '<div class="ap-actions">' + actions + '</div>' +
           '</div>' +
         '</div>';
@@ -1909,7 +1957,7 @@
     if (!state.sb || !isAdmin(state.profile)) return;
     try {
       const [profiles, passes, booked] = await Promise.all([
-        query(state.sb.from('profiles').select('id,name,email,approved,role,created_at').order('created_at', { ascending: false })),
+        query(state.sb.from('profiles').select('id,name,email,approved,role,created_at,car_number').order('created_at', { ascending: false })),
         query(state.sb.from('passes').select('id,user_id,program_type,total_sessions,used_sessions,started_on,expires_on,active,note').order('expires_on', { ascending: false })),
         query(state.sb.from('reservations').select('pass_id').eq('status', 'booked'))
       ]);
@@ -1979,14 +2027,20 @@
             escapeHtml(m.id) + '" data-next="' + (m.approved ? 'false' : 'true') + '">' +
             (m.approved ? '승인 취소' : '승인') + '</button>';
 
+      const car = String(m.car_number || '').trim();
+      const carLine = '<span class="member-car' + (car ? ' is-set' : '') + '">' +
+        (car ? '차량 ' + escapeHtml(car) : '차량번호 없음') + '</span>';
+
       return '<div class="member-row" data-id="' + escapeHtml(m.id) + '">' +
           '<div class="member-main">' +
             '<span class="member-name">' + escapeHtml(name) + badges.join('') + '</span>' +
             '<span class="member-email">' + escapeHtml(m.email || '') + '</span>' +
             '<span class="member-date">가입 ' + escapeHtml(String(m.created_at || '').slice(0, 10).replace(/-/g, '.')) + '</span>' +
+            carLine +
             '<div class="member-passes">' + passChips + '</div>' +
           '</div>' +
           '<div class="member-actions">' + approveBtn +
+            '<button class="btn btn-ghost btn-sm" type="button" data-member-car="' + escapeHtml(m.id) + '">차량번호</button>' +
             '<button class="btn btn-ghost btn-sm" type="button" data-member-name="' + escapeHtml(m.id) + '">이름 변경</button>' +
             '<button class="btn btn-ghost btn-sm" type="button" data-member-pass="' + escapeHtml(m.id) + '">수강권</button>' +
             (m.role === 'admin' ? '' :
@@ -2134,6 +2188,84 @@
       setMsg(msg, authErrorText(err));
     } finally {
       state.nameSaving = false;
+      if (btn) { btn.disabled = false; btn.textContent = '저장'; }
+    }
+  }
+
+  /* ---- 차량번호 시트 (관리자) ---- */
+  function openCarSheet(memberId) {
+    const member = (state.adminMembers || []).find((m) => String(m.id) === String(memberId));
+    if (!member) return;
+    state.carCtx = memberId;
+    state.carSaving = false;
+    const car = String(member.car_number || '').trim();
+    const name = member.name || (member.email || '').split('@')[0] || '회원';
+    const title = $('#carSheetTitle');
+    if (title) title.textContent = name + ' 님 차량번호';
+    const form = $('#carForm');
+    const input = form ? form.elements.car_number : null;
+    if (input) {
+      input.value = car;
+      input.disabled = false;
+    }
+    const clearBtn = $('#carClearBtn');
+    if (clearBtn) clearBtn.hidden = !car;
+    if (form) {
+      const btn = form.querySelector('button[type="submit"]');
+      if (btn) { btn.disabled = false; btn.textContent = '저장'; }
+      setMsg(form.querySelector('[data-msg]'), '');
+    }
+    openDialog($('#carSheet'));
+    if (input) {
+      try { input.focus(); input.select(); } catch (err) { /* 무시 */ }
+    }
+  }
+
+  function applyMemberCar(id, car) {
+    (state.adminMembers || []).forEach((m) => {
+      if (String(m.id) === String(id)) m.car_number = car;
+    });
+    if (state.profile && String(state.profile.id) === String(id)) state.profile.car_number = car;
+    renderMembers();
+
+    let dayChanged = false;
+    ((state.adminDay && state.adminDay.slots) || []).forEach((s) => {
+      (s.reservations || []).forEach((r) => {
+        if (String(r.user_id) === String(id)) { r.car_number = car; dayChanged = true; }
+      });
+    });
+    if (dayChanged) renderAdminDay();
+  }
+
+  async function submitCarForm(form) {
+    const id = state.carCtx;
+    const input = form.elements.car_number;
+    const msg = form.querySelector('[data-msg]');
+    const member = (state.adminMembers || []).find((m) => String(m.id) === String(id));
+    if (!member || state.carSaving) return;
+
+    const next = (input && input.value ? input.value : '').trim();
+    if (next === String(member.car_number || '').trim()) { form.closest('dialog').close(); return; }
+
+    const btn = form.querySelector('button[type="submit"]');
+    state.carSaving = true;
+    if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+    setMsg(msg, '');
+    try {
+      const res = await rpc('admin_save_car_number', { p_user_id: id, p_car_number: next });
+      if (!res || !res.ok) {
+        setMsg(msg, (res && res.message) || '차량번호를 저장하지 못했습니다.');
+        return;
+      }
+      applyMemberCar(id, res.car_number);
+      form.closest('dialog').close();
+      toast(res.car_number
+        ? (res.name || member.name || '회원') + ' 님 차량번호를 저장했습니다.'
+        : (res.name || member.name || '회원') + ' 님 차량번호를 비웠습니다.');
+    } catch (err) {
+      setMsg(msg, authErrorText(err));
+    } finally {
+      state.carSaving = false;
       if (btn) { btn.disabled = false; btn.textContent = '저장'; }
     }
   }
@@ -2704,7 +2836,7 @@
   }
 
   function initSheets() {
-    ['bookSheet', 'cancelSheet', 'manualSheet', 'privateSheet', 'passSheet', 'nameSheet', 'activitySheet'].forEach((id) => {
+    ['bookSheet', 'cancelSheet', 'manualSheet', 'privateSheet', 'passSheet', 'nameSheet', 'carSheet', 'activitySheet'].forEach((id) => {
       const dlg = document.getElementById(id);
       if (!dlg) return;
       dlg.addEventListener('click', (ev) => {
@@ -2932,6 +3064,29 @@
       const memberName = t.closest('[data-member-name]');
       if (memberName) { openNameSheet(memberName.getAttribute('data-member-name')); return; }
 
+      const memberCar = t.closest('[data-member-car]');
+      if (memberCar) { openCarSheet(memberCar.getAttribute('data-member-car')); return; }
+
+      const myCarClear = t.closest('#myCarClearBtn');
+      if (myCarClear) {
+        const carForm = $('#myCarForm');
+        if (carForm && carForm.elements.car_number) {
+          carForm.elements.car_number.value = '';
+          submitMyCar(carForm);
+        }
+        return;
+      }
+
+      const carClear = t.closest('#carClearBtn');
+      if (carClear) {
+        const carForm = $('#carForm');
+        if (carForm && carForm.elements.car_number) {
+          carForm.elements.car_number.value = '';
+          submitCarForm(carForm);
+        }
+        return;
+      }
+
       const memberPass = t.closest('[data-member-pass]');
       if (memberPass) { openPassSheet(memberPass.getAttribute('data-member-pass')); return; }
 
@@ -3001,6 +3156,8 @@
       const form = ev.target;
       if (form.id === 'videoForm') { ev.preventDefault(); submitVideoForm(form); return; }
       if (form.id === 'nameForm') { ev.preventDefault(); submitNameForm(form); return; }
+      if (form.id === 'carForm') { ev.preventDefault(); submitCarForm(form); return; }
+      if (form.id === 'myCarForm') { ev.preventDefault(); submitMyCar(form); return; }
       if (form.matches && form.matches('.pass-edit')) { ev.preventDefault(); submitPassForm(form); return; }
     });
 
