@@ -405,7 +405,7 @@
         if (routeFromHash(href) !== state.route) return;
         event.preventDefault();
         /* '#pricing' 같은 서브 해시로 들어와 있던 경우 '#/'로 되돌려 둡니다.
-           (그래야 뒤이어 '수강권 보기'를 눌렀을 때 다시 그 자리로 내려갈 수 있습니다.) */
+           (그래야 뒤이어 그 해시 링크를 다시 눌렀을 때 그 자리로 내려갈 수 있습니다.) */
         if (href && href !== location.hash) {
           try {
             history.replaceState(null, '', href);
@@ -632,9 +632,10 @@
     } else {
       const name = displayName();
       const initial = String(name).trim().charAt(0) || '회';
-      box.innerHTML = '<span class="account-chip" title="' + escapeHtml(user.email || '') + '">' +
+      box.innerHTML = '<a class="account-chip" href="#/my" title="내 예약" aria-label="' +
+        escapeHtml(name) + ' 님, 내 예약 열기">' +
         '<span class="avatar">' + escapeHtml(initial) + '</span>' +
-        '<span class="who">' + escapeHtml(name) + '</span></span>';
+        '<span class="who">' + escapeHtml(name) + '</span></a>';
     }
 
     const admin = isAdmin(p);
