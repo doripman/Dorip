@@ -1255,3 +1255,19 @@ input, textarea, select {
   .activity-badge { min-width: 42px; padding: 3px 6px; font-size: 10.5px; }
   .activity-summary { font-size: 13px; }
 }
+
+/* ------------------------------------------------------- 키보드가 올라올 때 하단 시트 */
+/* 아이폰 사파리·홈 화면 앱은 가상 키보드가 올라와도 레이아웃 화면이 줄지 않아,
+   화면 아래에 고정된 시트가 키보드 뒤로 깔립니다. app.js 가 visualViewport 로 잰
+   키보드 높이를 --kb-offset 에, 지금 보이는 높이를 --vvh 에 넣어 주면
+   시트를 키보드 바로 위로 올리고 그 높이 안에 맞춥니다. (데스크톱 모달은 그대로) */
+@media (max-width: 899.98px) {
+  .sheet {
+    bottom: var(--kb-offset, 0px);
+    transition: bottom .12s ease-out;
+  }
+  .sheet-inner {
+    max-height: min(88vh, calc(var(--vvh, 100vh) - 12px));
+    -webkit-overflow-scrolling: touch;
+  }
+}

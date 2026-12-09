@@ -385,6 +385,8 @@
       const target = document.getElementById('pricing');
       if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+    /* 화면을 옮길 때마다 종 배지도 최신으로 (관리자·회원 모두) */
+    if (state.user && state.profile && canUse(state.profile)) refreshActivityBadge();
   }
 
   function initRouter() {
@@ -600,7 +602,7 @@
         else if (state.route === 'my') loadMyData();
       }
       if (isAdmin(state.profile) && state.route === 'admin') loadAdminDay();
-      if (isAdmin(state.profile)) refreshActivityBadge();
+      if (canUse(state.profile)) refreshActivityBadge();
     }
   }
 
@@ -634,10 +636,11 @@
       if (el) el.hidden = !admin;
     });
     const bell = $('#activityBell');
-    if (bell) bell.hidden = !admin;
+    const bellOn = !!user && (admin || canUse(p));
+    if (bell) bell.hidden = !bellOn;
     const nav = $('.bottom-nav');
     if (nav) nav.classList.toggle('is-admin', admin);
-    if (!admin) {
+    if (!bellOn) {
       const dlg = $('#activitySheet');
       if (dlg && dlg.open) dlg.close();
     }
@@ -1146,6 +1149,7 @@
       $('#bookSheet').close();
       toast((res && res.message) || '예약했습니다.');
       await loadMyData();
+      refreshActivityBadge();
     } catch (err) {
       setMsg(msg, authErrorText(err));
     } finally {
@@ -1174,6 +1178,7 @@
       if (res && res.ok) {
         toast('예약을 취소했습니다.');
         await loadMyData();
+        refreshActivityBadge();
       } else {
         toast((res && res.message) || '취소하지 못했습니다.');
       }
@@ -2443,7 +2448,7 @@
     try { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (err) { /* 무시 */ }
   }
 
-  /* ---- 활동 알림 (관리자 히스토리) ---- */
+  /* ---- 활동 알림 (관리자는 전체 기록, 회원은 본인 예약 3종) ---- */
   const ACTIVITY_SEEN_KEY = 'dorip-activity-seen';
   const ACTIVITY_EVENTS = {
     signup:                      { label: '가입',     tone: 'member' },
@@ -2460,7 +2465,21 @@
     slot_unblocked:              { label: '해제',     tone: 'unblock' }
   };
 
+  /* 회원 알림은 DB 가 건네준 kind 세 가지뿐입니다. (확정·취소·수업 완료) */
+  const MEMBER_ACTIVITY_EVENTS = {
+    confirmed: { label: '확정', tone: 'ok' },
+    canceled:  { label: '취소', tone: 'cancel' },
+    attended:  { label: '완료', tone: 'ok' }
+  };
+
+  function activityIsMember() {
+    return !isAdmin(state.profile);
+  }
+
   function activityEventOf(item) {
+    if (item && item.kind) {
+      return MEMBER_ACTIVITY_EVENTS[item.kind] || { label: '알림', tone: 'member' };
+    }
     const base = ACTIVITY_EVENTS[item && item.event_type] || { label: '기록', tone: 'member' };
     if (item && item.event_type === 'reservation_status') {
       const st = (item.metadata && item.metadata.status) || '';
@@ -2522,8 +2541,16 @@
   }
 
   async function refreshActivityBadge() {
-    if (!state.sb || !isAdmin(state.profile)) return;
+    if (!state.sb || !state.user || !state.profile) return;
+    if (!isAdmin(state.profile) && !canUse(state.profile)) return;
     try {
+      if (activityIsMember()) {
+        const res = await rpc('member_list_activity_logs', { p_limit: 1, p_offset: 0 });
+        state.activityUnread = (res && res.unread) || 0;
+        paintActivityDot(state.activityUnread);
+        if (state.activityUnread) renderActivityUnread();
+        return;
+      }
       const res = await rpc('admin_list_activity_logs', { p_category: null, p_limit: 60, p_offset: 0 });
       const items = (res && res.items) || [];
       const seen = activitySeenAt();
@@ -2549,8 +2576,10 @@
   }
 
   async function loadActivity(reset) {
-    if (!state.sb || !isAdmin(state.profile)) return;
+    if (!state.sb || !state.user || !state.profile) return;
+    if (!isAdmin(state.profile) && !canUse(state.profile)) return;
     if (state.activityLoading) return;
+    const member = activityIsMember();
     state.activityLoading = true;
     const pageSize = 40;
     const list = $('#activityList');
@@ -2559,23 +2588,35 @@
       state.activity = [];
       state.activityOffset = 0;
       state.activityError = '';
-      state.activitySeenBefore = activitySeenAt();
+      state.activitySeenBefore = member ? '' : activitySeenAt();
       if (list) list.innerHTML = '<li class="activity-loading">불러오는 중입니다…</li>';
       if (empty) empty.hidden = true;
     }
 
     try {
-      const category = state.activityFilter === 'all' ? null : state.activityFilter;
-      const res = await rpc('admin_list_activity_logs', {
-        p_category: category,
-        p_limit: pageSize,
-        p_offset: reset ? 0 : state.activityOffset
-      });
+      let res;
+      if (member) {
+        res = await rpc('member_list_activity_logs', {
+          p_limit: pageSize,
+          p_offset: reset ? 0 : state.activityOffset
+        });
+      } else {
+        const category = state.activityFilter === 'all' ? null : state.activityFilter;
+        res = await rpc('admin_list_activity_logs', {
+          p_category: category,
+          p_limit: pageSize,
+          p_offset: reset ? 0 : state.activityOffset
+        });
+      }
       const items = (res && res.items) || [];
       state.activityTotal = (res && res.total) || 0;
       state.activityHasMore = !!(res && res.has_more);
       state.activity = reset ? items : state.activity.concat(items);
       state.activityOffset = state.activity.length;
+      if (member) {
+        state.activitySeenBefore = (res && res.seen_at) || '';
+        state.activityUnread = (res && res.unread) || 0;
+      }
     } catch (err) {
       state.activityError = authErrorText(err);
       if (list && reset) list.innerHTML = '';
@@ -2605,7 +2646,9 @@
       list.innerHTML = '';
       if (empty) {
         empty.hidden = false;
-        if (!state.activityError) empty.textContent = '아직 기록이 없습니다.';
+        if (!state.activityError) {
+          empty.textContent = activityIsMember() ? '아직 알림이 없습니다.' : '아직 기록이 없습니다.';
+        }
       }
       if (more) more.hidden = true;
       return;
@@ -2634,6 +2677,10 @@
   }
 
   function markActivitySeen() {
+    if (activityIsMember()) {
+      markMemberActivitySeen();
+      return;
+    }
     const items = state.activity || [];
     if (!items.length) return;
     const newest = items[0].created_at;
@@ -2646,6 +2693,19 @@
     paintActivityDot(0);
   }
 
+  /* 회원: 여는 순간의 시각을 DB(profiles.activity_seen_at)에 남깁니다. */
+  async function markMemberActivitySeen() {
+    state.activityUnread = 0;
+    renderActivityUnread();
+    paintActivityDot(0);
+    if (!state.sb) return;
+    try {
+      await rpc('member_mark_activity_seen', {});
+    } catch (err) {
+      /* 읽음 표시는 조용히 넘어갑니다 */
+    }
+  }
+
   function activitySheetOpen() {
     const dlg = $('#activitySheet');
     return !!(dlg && dlg.open);
@@ -2654,8 +2714,22 @@
   function openActivitySheet() {
     const dlg = $('#activitySheet');
     if (!dlg) return;
+    prepareActivitySheet();
     openDialog(dlg);
     loadActivity(true);
+  }
+
+  /* 관리자와 회원이 같은 시트를 씁니다. 회원에게는 관리자용 필터를 보이지 않습니다. */
+  function prepareActivitySheet() {
+    const member = activityIsMember();
+    const eyebrow = $('#activityEyebrow');
+    if (eyebrow) eyebrow.textContent = member ? '알림' : 'Admin';
+    const title = $('#activitySheetTitle');
+    if (title) title.textContent = member ? '내 알림' : '활동 알림';
+    const filters = $('#activityFilters');
+    if (filters) filters.hidden = member;
+    const more = $('#activityMoreBtn');
+    if (more) more.hidden = true;
   }
 
   /* ---- 영상 관리 ---- */
@@ -3482,8 +3556,30 @@
   }
 
   /* ---------------------------------------------------------------- 모바일 키보드 */
-  /* 입력칸을 누르면 올라오는 가상 키보드가 하단 탭바에 입력칸을 가리는 문제를 막습니다.
-     입력 중에는 body 에 kbd-open 을 붙여 탭바를 감추고, 입력칸을 화면 가운데로 옮깁니다. */
+  /* 아이폰(사파리·홈 화면 앱)은 가상 키보드가 올라와도 레이아웃 화면 높이가 줄지 않습니다.
+     그래서 화면 아래에 고정된 하단 시트(.sheet)가 키보드 뒤로 깔려 보이지 않습니다.
+     visualViewport 로 키보드 높이를 재서 --kb-offset 만큼 시트를 올리고,
+     보이는 높이(--vvh) 안에 들어오게 맞춥니다. (styles.css 의 .sheet 규칙) */
+  function keyboardOffsetPx() {
+    const vv = window.visualViewport;
+    if (!vv) return 0;
+    const layoutH = Math.max(window.innerHeight || 0, document.documentElement.clientHeight || 0);
+    const gap = Math.round(layoutH - vv.height - (vv.offsetTop || 0));
+    /* 사파리 주소창이 접히고 펴지는 정도(수십 px)는 키보드로 보지 않습니다. */
+    return gap > 100 ? gap : 0;
+  }
+
+  function syncSheetViewport() {
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    const kb = keyboardOffsetPx();
+    root.style.setProperty('--kb-offset', kb + 'px');
+    root.style.setProperty('--vvh', Math.round((vv ? vv.height : window.innerHeight) || 0) + 'px');
+    return kb;
+  }
+
+  /* 입력칸을 누르면 올라오는 가상 키보드가 하단 탭바·하단 시트에 입력칸을 가리는 문제를 막습니다.
+     입력 중에는 body 에 kbd-open 을 붙여 탭바를 감추고, 입력칸을 화면 안으로 옮깁니다. */
   function initKeyboardAware() {
     const FIELD_TYPES = ['text', 'email', 'password', 'search', 'tel', 'url', 'number',
       'date', 'datetime-local', 'month', 'week', 'time'];
@@ -3500,6 +3596,7 @@
 
     let closeTimer = 0;
     let scrollTimer = 0;
+    let settleTimer = 0;
 
     function setOpen(open) {
       if (document.body.classList.contains('kbd-open') === open) return;
@@ -3512,8 +3609,24 @@
       return { top: vv.offsetTop || 0, height: vv.height };
     }
 
+    function inSheet(el) {
+      return !!(el && el.closest && el.closest('dialog.sheet'));
+    }
+
     function keepInView(el) {
       if (!el || !el.getBoundingClientRect) return;
+
+      /* 하단 시트 안의 입력칸: 시트 자체가 키보드 위로 올라오므로
+         시트 안에서만 조금 스크롤해 보이게 합니다. */
+      if (inSheet(el)) {
+        try {
+          el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        } catch (err) {
+          try { el.scrollIntoView(); } catch (err2) { /* 무시 */ }
+        }
+        return;
+      }
+
       const box = el.getBoundingClientRect();
       const view = viewBox();
       const header = $('.site-header');
@@ -3528,22 +3641,40 @@
       }
     }
 
+    /* 키보드가 올라오거나 내려갈 때: 시트 위치를 다시 맞추고 입력칸을 보이게 */
+    function onViewportChange() {
+      const kb = syncSheetViewport();
+      setOpen(kb > 0 || isTypeField(document.activeElement));
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        const el = document.activeElement;
+        if (inSheet(el)) keepInView(el);
+      }, 140);
+    }
+
     document.addEventListener('focusin', (ev) => {
       const el = ev.target;
       if (!isTypeField(el)) return;
       window.clearTimeout(closeTimer);
       setOpen(true);
+      syncSheetViewport();
       /* 키보드가 다 올라온 뒤에 위치를 보정합니다 */
       window.clearTimeout(scrollTimer);
       scrollTimer = window.setTimeout(() => {
-        if (document.activeElement === el) keepInView(el);
+        if (document.activeElement === el) {
+          syncSheetViewport();
+          keepInView(el);
+        }
       }, 260);
     }, true);
 
     document.addEventListener('focusout', () => {
       window.clearTimeout(closeTimer);
       closeTimer = window.setTimeout(() => {
-        if (!isTypeField(document.activeElement)) setOpen(false);
+        if (!isTypeField(document.activeElement)) {
+          setOpen(false);
+          syncSheetViewport();
+        }
       }, 140);
     }, true);
 
@@ -3551,17 +3682,19 @@
        (안드로이드는 화면 높이 자체가 줄어들어 비율이 그대로라 입력 포커스로 판단합니다.) */
     const vv = window.visualViewport;
     if (vv) {
-      const sync = () => {
-        if (vv.height < window.innerHeight * 0.78) setOpen(true);
-      };
-      vv.addEventListener('resize', sync);
+      vv.addEventListener('resize', onViewportChange);
+      vv.addEventListener('scroll', syncSheetViewport);
     }
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('orientationchange', onViewportChange);
+    syncSheetViewport();
 
     /* 화면을 옮기면 입력 상태를 풀어 탭바를 되돌립니다 */
     window.addEventListener('hashchange', () => {
       const el = document.activeElement;
       if (isTypeField(el) && el.blur) el.blur();
       setOpen(false);
+      syncSheetViewport();
     });
   }
 

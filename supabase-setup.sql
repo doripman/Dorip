@@ -31,6 +31,7 @@ create table if not exists public.profiles (
   approved    boolean not null default false,   -- 도립맨님이 승인해야 true
   role        text    not null default 'member' check (role in ('member', 'admin')),
   car_number  text,                             -- 차량번호(주차). 없으면 null (2026-12-09)
+  activity_seen_at timestamptz,                 -- 회원이 알림(종)을 마지막으로 본 시각 (2026-12-09)
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
@@ -45,6 +46,11 @@ comment on column public.profiles.role is 'member | admin';
 --   비워 두면(주차하지 않는 회원) null 로 두고 아무 곳에도 표시하지 않습니다.
 alter table public.profiles add column if not exists car_number text;
 comment on column public.profiles.car_number is '회원 차량번호(주차용). 앞뒤 공백 제거, 빈 값은 null. 예약 캘린더 메모에만 표시';
+
+-- 회원 알림(종)을 마지막으로 본 시각 — 2026-12-09 추가
+--   이 시각 뒤에 생긴 알림만 '새 알림'으로 셉니다. (member_mark_activity_seen 이 저장)
+alter table public.profiles add column if not exists activity_seen_at timestamptz;
+comment on column public.profiles.activity_seen_at is '회원이 상단 종(알림)을 마지막으로 연 시각';
 
 -- =============================================================================
 -- 2) 가이드북 영상
@@ -3424,3 +3430,183 @@ notify pgrst, 'reload schema';
 -- 확인용
 -- select created_at, category, event_type, actor_name, target_name, summary
 --   from public.admin_activity_logs where event_type = 'pass_deleted' order by created_at desc;
+
+-- =============================================================================
+-- 17) 회원 알림(상단 종) — 본인 예약의 확정·취소·수업 완료만 (2026-12-09 추가)
+--     profiles.activity_seen_at 칸과 조회·읽음 함수입니다.
+--     회원에게는 target_user_id = auth.uid() 인 세 가지 이벤트만 돌려주고,
+--     다른 회원·노쇼·가입·승인·수강권·차단 로그는 절대 돌려주지 않습니다.
+-- =============================================================================
+
+alter table public.profiles add column if not exists activity_seen_at timestamptz;
+
+-- -----------------------------------------------------------------------------
+-- 2) 회원용 알림 조회 — 본인 예약의 확정·취소·수업 완료만
+-- -----------------------------------------------------------------------------
+create or replace function public.member_list_activity_logs(
+  p_limit  integer default 40,
+  p_offset integer default 0
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_limit  integer := least(greatest(coalesce(p_limit, 40), 1), 100);
+  v_offset integer := greatest(coalesce(p_offset, 0), 0);
+  v_seen   timestamptz;
+  v_total  integer := 0;
+  v_unread integer := 0;
+  v_items  jsonb := '[]'::jsonb;
+begin
+  if v_uid is null then
+    raise exception '로그인이 필요합니다.';
+  end if;
+
+  select p.activity_seen_at
+    into v_seen
+    from public.profiles p
+   where p.id = v_uid;
+
+  with mine as (
+    select l.id,
+           l.created_at,
+           l.event_type,
+           l.metadata,
+           case
+             when l.event_type in ('reservation_created', 'reservation_proxy_created') then 'confirmed'
+             when l.event_type in ('reservation_canceled', 'reservation_proxy_canceled') then 'canceled'
+             when l.event_type = 'reservation_status'
+                  and l.metadata->>'status' = 'attended' then 'attended'
+             -- 관리자가 취소한 예약을 다시 살린 경우도 '확정'으로 알립니다.
+             when l.event_type = 'reservation_status'
+                  and l.metadata->>'status' = 'booked'
+                  and l.metadata->>'before' = 'canceled' then 'confirmed'
+             else null
+           end as kind
+      from public.admin_activity_logs l
+     where l.category = 'reservation'
+       and l.target_user_id = v_uid
+       and (l.event_type in ('reservation_created', 'reservation_proxy_created',
+                             'reservation_canceled', 'reservation_proxy_canceled')
+            or (l.event_type = 'reservation_status'
+                and (l.metadata->>'status' = 'attended'
+                     or (l.metadata->>'status' = 'booked'
+                         and l.metadata->>'before' = 'canceled'))))
+  ),
+  listed as (
+    select m.*,
+           case
+             when m.metadata->>'slot_date' is not null
+                  and m.metadata->>'start_hour' ~ '^[0-9]{1,2}$'
+               then public.activity_slot_when((m.metadata->>'slot_date')::date,
+                                              (m.metadata->>'start_hour')::integer)
+             else to_char(m.created_at at time zone 'Asia/Seoul', 'MM/DD')
+           end as when_text,
+           coalesce(
+             (select ps.label_ko from public.program_settings ps
+               where ps.program_type = m.metadata->>'program_type'),
+             '수업'
+           ) as program_label
+      from mine m
+     where m.kind is not null
+  ),
+  page as (
+    select l.*
+      from listed l
+     order by l.created_at desc, l.id
+     limit v_limit offset v_offset
+  )
+  select
+    (select count(*)::integer from listed),
+    (select count(*)::integer from listed l
+      where l.created_at > coalesce(v_seen, 'epoch'::timestamptz)),
+    coalesce((
+      select jsonb_agg(
+               jsonb_build_object(
+                 'id',           p.id,
+                 'created_at',   p.created_at,
+                 'kind',         p.kind,
+                 'summary',      case p.kind
+                                   when 'confirmed' then format('%s 예약이 확정되었습니다.', p.when_text)
+                                   when 'canceled'  then format('%s 예약이 취소되었습니다.', p.when_text)
+                                   when 'attended'  then format('%s 수업이 완료되었습니다.', p.when_text)
+                                   else '예약 소식이 있습니다.'
+                                 end,
+                 'detail',       p.program_label,
+                 'slot_date',    p.metadata->>'slot_date',
+                 'start_hour',   case when p.metadata->>'start_hour' ~ '^[0-9]{1,2}$'
+                                      then (p.metadata->>'start_hour')::integer end,
+                 'program_type', p.metadata->>'program_type',
+                 'status',       p.metadata->>'status'
+               )
+               order by p.created_at desc, p.id
+             )
+        from page p
+    ), '[]'::jsonb)
+    into v_total, v_unread, v_items;
+
+  return jsonb_build_object(
+    'ok',       true,
+    'total',    v_total,
+    'unread',   v_unread,
+    'seen_at',  v_seen,
+    'limit',    v_limit,
+    'offset',   v_offset,
+    'has_more', (v_offset + jsonb_array_length(v_items) < v_total),
+    'items',    v_items
+  );
+end;
+$$;
+
+comment on function public.member_list_activity_logs(integer, integer) is
+  '회원 본인 예약의 확정·취소·수업 완료 알림만 최신순으로 돌려줍니다. 다른 회원·노쇼·가입·수강권·차단 로그는 제외.';
+
+-- -----------------------------------------------------------------------------
+-- 3) 알림 창을 열었을 때 '본 시각' 저장
+-- -----------------------------------------------------------------------------
+create or replace function public.member_mark_activity_seen()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid  uuid := auth.uid();
+  v_seen timestamptz;
+begin
+  if v_uid is null then
+    raise exception '로그인이 필요합니다.';
+  end if;
+
+  update public.profiles p
+     set activity_seen_at = now()
+   where p.id = v_uid
+  returning p.activity_seen_at into v_seen;
+
+  if v_seen is null then
+    select p.activity_seen_at into v_seen from public.profiles p where p.id = v_uid;
+  end if;
+
+  return jsonb_build_object('ok', true, 'seen_at', v_seen);
+end;
+$$;
+
+comment on function public.member_mark_activity_seen() is
+  '회원이 알림 창을 열었을 때 profiles.activity_seen_at 을 지금 시각으로 저장합니다.';
+
+-- -----------------------------------------------------------------------------
+-- 4) 권한 — 로그인한 사용자만. 표는 그대로 관리자만 읽습니다.
+-- -----------------------------------------------------------------------------
+revoke all on function public.member_list_activity_logs(integer, integer) from public, anon;
+revoke all on function public.member_mark_activity_seen()                   from public, anon;
+grant execute on function public.member_list_activity_logs(integer, integer) to authenticated;
+grant execute on function public.member_mark_activity_seen()                 to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- 확인용
+-- select public.member_list_activity_logs(10, 0);   -- 로그인한 회원 세션에서
