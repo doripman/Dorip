@@ -25,7 +25,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/DAEAM_LEE_TAE_JOON.woff2" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="styles.css?v=40" />
+<link rel="stylesheet" href="styles.css?v=41" />
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -623,20 +623,21 @@
       </div>
 
       <div id="adminBody" hidden>
-        <!-- 예약 알림(웹 푸시) -->
+        <!-- 예약 알림(웹 푸시) — 기본은 접힘, 헤더를 누르면 펼쳐집니다 -->
         <div class="push-card" id="pushCard">
-          <div class="push-head">
+          <button class="push-head" type="button" id="pushToggle" aria-expanded="false" aria-controls="pushBody">
             <span class="push-icon" aria-hidden="true">🔔</span>
-            <div class="push-copy">
-              <strong id="pushStateLabel">예약 알림</strong>
-              <p id="pushHint">회원이 예약하거나 취소하면 이 기기로 알림이 옵니다.</p>
-            </div>
+            <span class="push-title" id="pushStateLabel">예약 알림</span>
             <span class="badge" id="pushBadge">확인 중</span>
-          </div>
-          <div class="push-actions" id="pushActions">
-            <button class="btn btn-primary btn-sm" type="button" id="pushOnBtn">알림 켜기</button>
-            <button class="btn btn-ghost btn-sm" type="button" id="pushTestBtn" hidden>테스트 알림</button>
-            <button class="btn btn-ghost btn-sm" type="button" id="pushOffBtn" hidden>알림 끄기</button>
+            <span class="push-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div class="push-body" id="pushBody" hidden>
+            <p id="pushHint">회원이 예약하거나 취소하면 이 기기로 알림이 옵니다.</p>
+            <div class="push-actions" id="pushActions">
+              <button class="btn btn-primary btn-sm" type="button" id="pushOnBtn">알림 켜기</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="pushTestBtn" hidden>테스트 알림</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="pushOffBtn" hidden>알림 끄기</button>
+            </div>
           </div>
         </div>
 
@@ -698,7 +699,13 @@
         <div id="adminMembers" hidden>
           <div class="panel-toolbar">
             <h3>가입 회원 <span class="count" id="memberCount"></span></h3>
-            <button class="btn btn-ghost btn-sm" type="button" id="refreshMembersBtn">새로고침</button>
+            <div class="toolbar-actions">
+              <button class="btn btn-ghost btn-sm filter-toggle" type="button" id="memberFilterToggle" aria-expanded="false" aria-controls="memberFilter" hidden>
+                <span class="filter-label">필터</span>
+                <span class="filter-caret" aria-hidden="true">▾</span>
+              </button>
+              <button class="btn btn-ghost btn-sm" type="button" id="refreshMembersBtn">새로고침</button>
+            </div>
           </div>
           <div class="member-filter" id="memberFilter" hidden>
             <div class="member-filter-row">
@@ -1005,6 +1012,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
 <script src="config.js?v=21"></script>
-<script src="app.js?v=41"></script>
+<script src="app.js?v=42"></script>
 </body>
 </html>

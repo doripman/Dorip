@@ -38,6 +38,10 @@
     private: '1:1 수업'
   };
 
+  /* 관리 회원 필터 버튼 요약에 쓰는 짧은 이름 */
+  const MEMBER_STATUS_LABEL = { all: '전체', active: '활성', inactive: '비활성' };
+  const MEMBER_PROGRAM_LABEL = { all: '전체', '60': '60분', '120': '120분', yoga: '요가', private: '1:1', free: '자율' };
+
   /* ---- 한국 달력 빨간날 (일요일 + 법정공휴일·대체공휴일) ----
     2026~2028년. 2026년부터 노동절(5/1)·제헌절(7/17)도 공휴일입니다.
     값은 [달력에 보이는 짧은 이름, 전체 이름] 입니다. */
@@ -124,6 +128,7 @@
     adminBlocks: null,
     memberStatusFilter: 'all',
     memberProgramFilter: 'all',
+    memberFilterOpen: false,
     myTried: false,
     adminError: '',
     activity: [],
@@ -2030,6 +2035,37 @@
     renderMembers();
   }
 
+  /* 필터 창은 기본이 접힘 — 버튼에 지금 고른 조건을 한 줄로 요약합니다 */
+  function memberFilterSummary() {
+    const parts = [];
+    if (state.memberStatusFilter !== 'all') parts.push(MEMBER_STATUS_LABEL[state.memberStatusFilter] || '');
+    if (state.memberProgramFilter !== 'all') parts.push(MEMBER_PROGRAM_LABEL[state.memberProgramFilter] || '');
+    return parts.filter(Boolean);
+  }
+
+  function paintMemberFilterToggle(hideToggle) {
+    const btn = $('#memberFilterToggle');
+    const bar = $('#memberFilter');
+    const open = !!state.memberFilterOpen;
+    if (bar) bar.hidden = !open;
+    if (!btn) return;
+    if (typeof hideToggle === 'boolean') btn.hidden = hideToggle;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.classList.toggle('is-open', open);
+    const parts = memberFilterSummary();
+    const label = btn.querySelector('.filter-label');
+    if (label) label.textContent = parts.length ? '필터 · ' + parts.join(' · ') : '필터';
+    btn.classList.toggle('is-active', parts.length > 0);
+    btn.setAttribute('title', parts.length
+      ? '선택한 조건: ' + parts.join(' · ')
+      : '수강권 상태·훈련 분류로 회원을 골라 봅니다');
+  }
+
+  function toggleMemberFilter() {
+    state.memberFilterOpen = !state.memberFilterOpen;
+    paintMemberFilterToggle();
+  }
+
   async function ensureAdminMembers(force) {
     if (state.adminMembers && state.adminPasses && !force) return;
     if (!state.sb || !isAdmin(state.profile)) return;
@@ -2065,21 +2101,21 @@
     const list = $('#memberList');
     const empty = $('#memberEmpty');
     const filterEmpty = $('#memberFilterEmpty');
-    const bar = $('#memberFilter');
     if (!list) return;
     const members = state.adminMembers || [];
     const count = $('#memberCount');
 
     if (!members.length) {
       list.innerHTML = '';
-      if (bar) bar.hidden = true;
+      state.memberFilterOpen = false;
+      paintMemberFilterToggle(true);
       if (empty) empty.hidden = false;
       if (filterEmpty) filterEmpty.hidden = true;
       if (count) count.textContent = '';
       return;
     }
     if (empty) empty.hidden = true;
-    if (bar) bar.hidden = false;
+    paintMemberFilterToggle(false);
 
     const today = (state.overview && state.overview.today) || toIso(new Date());
     if (['all', 'active', 'inactive'].indexOf(state.memberStatusFilter) === -1) state.memberStatusFilter = 'all';
@@ -3384,6 +3420,12 @@
     const refreshMembers = $('#refreshMembersBtn');
     if (refreshMembers) refreshMembers.addEventListener('click', () => loadAdminMembers(true));
 
+    const memberFilterToggle = $('#memberFilterToggle');
+    if (memberFilterToggle) memberFilterToggle.addEventListener('click', toggleMemberFilter);
+
+    const pushToggle = $('#pushToggle');
+    if (pushToggle) pushToggle.addEventListener('click', () => setPushExpanded(!PUSH.open));
+
     const refreshActivity = $('#refreshActivityBtn');
     if (refreshActivity) refreshActivity.addEventListener('click', () => { loadActivity(true); });
 
@@ -3445,7 +3487,7 @@
     error: 'is-danger'
   };
 
-  const PUSH = { state: 'checking', busy: false, error: '' };
+  const PUSH = { state: 'checking', busy: false, error: '', open: false };
   let savedPushEndpoint = '';
 
   function pushSupported() {
@@ -3512,6 +3554,15 @@
     }
     if (offBtn) offBtn.hidden = s !== 'on';
     if (testBtn) testBtn.hidden = s !== 'on';
+  }
+
+  /* 예약 알림 카드도 기본은 접힘 — 헤더를 누르면 설명과 버튼이 펼쳐집니다 */
+  function setPushExpanded(open) {
+    PUSH.open = !!open;
+    const head = $('#pushToggle');
+    const body = $('#pushBody');
+    if (head) head.setAttribute('aria-expanded', PUSH.open ? 'true' : 'false');
+    if (body) body.hidden = !PUSH.open;
   }
 
   async function currentPushSubscription() {
