@@ -654,6 +654,15 @@
     }
   }
 
+  /* 홈 히어로 [수업 예약]: 비로그인이면 인증 화면(#/login)으로 바로,
+     로그인 상태면 기존처럼 내 예약(#/my)으로 갑니다. */
+  function syncHeroBook() {
+    const links = $$('[data-hero-book]');
+    for (let i = 0; i < links.length; i += 1) {
+      links[i].setAttribute('href', state.user ? '#/my' : '#/login');
+    }
+  }
+
   /* ---------------------------------------------------------------- 로그인 화면 */
   function renderLogin() {
     if (state.route !== 'login') return;
@@ -3217,6 +3226,14 @@
         return;
       }
 
+      /* 로그인 전에 [수업 예약]을 누르면 중간 안내 없이 인증 화면으로 */
+      const heroBook = t.closest('[data-hero-book]');
+      if (heroBook && !state.user) {
+        ev.preventDefault();
+        go('login');
+        return;
+      }
+
       const seg = t.closest('[data-admin-tab]');
       if (seg) { switchAdminTab(seg.getAttribute('data-admin-tab')); return; }
 
@@ -3884,6 +3901,7 @@
 
   /* ---------------------------------------------------------------- 시작 */
   function renderAll() {
+    syncHeroBook();
     renderAccount();
     if (state.route === 'login') renderLogin();
     if (state.route === 'my') renderMy();
