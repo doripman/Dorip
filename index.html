@@ -25,7 +25,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/DAEAM_LEE_TAE_JOON.woff2" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="styles.css?v=43" />
+<link rel="stylesheet" href="styles.css?v=44" />
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -528,12 +528,15 @@
             <label class="field">
               <span>주차할 때 쓰는 차량번호</span>
               <input type="text" name="car_number" maxlength="20" autocomplete="off" enterkeyhint="done" placeholder="예: 12가 3456" />
-              <span class="field-hint">107동 주변에 주차하시면 가장 가깝습니다.<br />'루나쿡' 간판 쪽 입구로 들어오세요.</span>
             </label>
             <p class="form-msg" data-msg role="alert"></p>
-            <div class="car-actions">
-              <button class="btn btn-primary btn-sm" type="submit">저장</button>
-              <button class="btn btn-ghost btn-sm" type="button" id="myCarClearBtn" hidden>비우기</button>
+            <!-- 안내 문구(왼쪽)와 [저장] 버튼(오른쪽)을 한 줄에 나란히 둡니다 (2026-12-10) -->
+            <div class="car-foot">
+              <span class="car-hint">107동 주변에 주차하시면 가장 가깝습니다.<br />'루나쿡' 간판 쪽 상가 입구로 들어오세요.</span>
+              <div class="car-actions">
+                <button class="btn btn-primary btn-sm" type="submit">저장</button>
+                <button class="btn btn-ghost btn-sm" type="button" id="myCarClearBtn" hidden>비우기</button>
+              </div>
             </div>
           </form>
         </section>
@@ -546,7 +549,7 @@
           <div class="date-strip" id="dateStrip" role="tablist" aria-label="예약 날짜"></div>
           <div class="slot-list" id="slotList"></div>
           <p class="empty" id="slotEmpty" hidden>이 날은 수업이 없습니다.</p>
-          <p class="fineprint">예약은 수업 시작 1시간 전까지 가능합니다. 그 이후에는 훈련소로 연락해 주세요.</p>
+          <p class="fineprint">예약은 수업 시작 1시간 전까지 가능합니다.<br />그 이후에는 훈련소로 연락해 주세요.</p>
         </section>
 
         <section class="my-block">
@@ -824,7 +827,7 @@
       <button class="sheet-close" type="button" data-close-sheet aria-label="닫기">✕</button>
     </header>
     <div id="bookSheetBody" class="sheet-body"></div>
-    <p class="sheet-note sheet-note-quiet">예약은 수업 시작 1시간 전까지 가능합니다. 그 이후에는 훈련소로 연락해 주세요.</p>
+    <p class="sheet-note sheet-note-quiet">예약은 수업 시작 1시간 전까지 가능합니다.<br />그 이후에는 훈련소로 연락해 주세요.</p>
     <p class="form-msg" id="bookSheetMsg" role="alert"></p>
   </div>
 </dialog>

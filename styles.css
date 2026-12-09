@@ -642,7 +642,19 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 
 /* 회원 내 예약 — 차량번호(주차) */
 .car-form { display: grid; gap: 10px; }
-.car-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 입력칸 아래 한 줄: 안내 문구(왼쪽) + [저장] 버튼(오른쪽) */
+.car-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.car-hint {
+  flex: 1 1 auto; min-width: 0; margin: 0;
+  font-size: 12px; font-weight: 500; color: var(--muted);
+  line-height: 1.5; letter-spacing: 0;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.car-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; flex-shrink: 0; }
+@media (max-width: 359px) {
+  .car-foot { gap: 8px; }
+  .car-hint { font-size: 11.5px; }
+}
 
 /* 좁은 화면에서는 로그인 화면의 위 여백을 줄여 입력칸이 화면 안에 들어오게 합니다 */
 @media (max-width: 639px) {
