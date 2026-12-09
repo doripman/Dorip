@@ -27,13 +27,15 @@
   const KIND_PROGRAMS = {
     hb: ['60', '120'],
     yoga: ['yoga'],
-    free: ['free']
+    free: ['free'],
+    private: []            // 1:1 수업은 고정 시간표 칸이 없고 관리 화면에서만 넣습니다
   };
   const PROGRAM_LABEL = {
     '60': '60분 훈련',
     '120': '120분 훈련',
     yoga: '도립 요가',
-    free: '자율 훈련'
+    free: '자율 훈련',
+    private: '1:1 수업'
   };
 
   /* ---- 한국 달력 빨간날 (일요일 + 법정공휴일·대체공휴일) ----
@@ -1435,22 +1437,28 @@
 
       const full = Number(s.load) >= Number(s.capacity);
       const blocked = !!s.blocked;
+      const isPrivate = s.slot_kind === 'private';
+      const privateTaken = !isPrivate && !!s.private_blocked;
       const bookedIds = bookedIdsOfSlot(s);
       const attendAll = bookedIds.length
         ? '<button class="btn-mini is-ok" type="button" data-attend-all-hour="' + s.start_hour + '">전체 출석</button>'
         : '';
-      const blockBtn = '<button class="btn-mini' + (blocked ? ' is-warn' : '') + '" type="button"' +
+      const blockBtn = isPrivate ? '' :
+        '<button class="btn-mini' + (blocked ? ' is-warn' : '') + '" type="button"' +
         ' data-block-hour="' + s.start_hour + '"' +
         (blocked && s.blocked_reason ? ' title="' + escapeHtml(s.blocked_reason) + '"' : '') + '>' +
         (blocked ? '차단 해제' : '예약 차단') + '</button>';
-      return '<div class="aslot' + (people ? '' : ' is-empty') + (blocked ? ' is-blocked' : '') + '">' +
+      const manualBtn = (isPrivate || privateTaken) ? '' :
+        '<button class="btn-mini" type="button" data-manual-hour="' + s.start_hour + '">+ 예약</button>';
+      const progNote = (blocked ? ' · 차단' : '') + (privateTaken ? ' · 1:1 수업 있음' : '');
+      return '<div class="aslot' + (people ? '' : ' is-empty') + (blocked ? ' is-blocked' : '') +
+          (isPrivate ? ' is-private' : '') + '">' +
         '<div class="aslot-head">' +
           '<span class="aslot-time">' + hh(s.start_hour) + '</span>' +
-          '<span class="aslot-prog' + (blocked ? ' is-blocked' : '') + '">' + escapeHtml(s.label) +
-            (blocked ? ' · 차단' : '') + '</span>' +
+          '<span class="aslot-prog' + (blocked ? ' is-blocked' : '') + (isPrivate ? ' is-private' : '') + '">' +
+            escapeHtml(s.label) + progNote + '</span>' +
           '<span class="aslot-count' + (full ? ' is-full' : '') + '"><b>' + s.load + '</b> / ' + s.capacity + '명</span>' +
-          '<div class="aslot-actions">' + attendAll + blockBtn +
-            '<button class="btn-mini" type="button" data-manual-hour="' + s.start_hour + '">+ 예약</button>' +
+          '<div class="aslot-actions">' + attendAll + blockBtn + manualBtn +
           '</div>' +
         '</div>' + people +
       '</div>';
@@ -1772,6 +1780,122 @@
     }
   }
 
+  /* ---- 1:1 수업 넣기 (관리자) ---- */
+  function privateHourOptions(selected) {
+    let html = '';
+    for (let h = 9; h <= 22; h++) {
+      html += '<option value="' + h + '"' + (Number(selected) === h ? ' selected' : '') + '>' + hh(h) + '</option>';
+    }
+    return html;
+  }
+
+  function privatePassOf(memberId) {
+    const today = (state.overview && state.overview.today) || toIso(new Date());
+    return passesOf(memberId)
+      .filter((p) => p.program_type === 'private' && p.active && String(p.expires_on) >= today
+        && (Number(p.total_sessions) - Number(p.used_sessions) - passBooked(p)) > 0)
+      .sort((a, b) => String(a.expires_on).localeCompare(String(b.expires_on)))[0] || null;
+  }
+
+  function fillPrivateMembers() {
+    const sel = $('#privateMember');
+    if (!sel) return;
+    const keep = sel.value;
+    const members = (state.adminMembers || []).filter((m) => m.approved || m.role === 'admin');
+    sel.innerHTML = '<option value="">회원을 골라 주세요</option>' + members.map((m) => {
+      const priv = passesOf(m.id).filter((p) => p.program_type === 'private');
+      const summary = priv.length
+        ? '1:1 ' + priv.map((p) => (Number(p.used_sessions) || 0) + '/' + p.total_sessions + '회').join(', ')
+        : '1:1 수강권 없음';
+      return '<option value="' + escapeHtml(m.id) + '">' +
+        escapeHtml((m.name || m.email || '회원') + ' · ' + summary) + '</option>';
+    }).join('');
+    if (keep) sel.value = keep;
+  }
+
+  function updatePrivateNote() {
+    const note = $('#privatePassNote');
+    const sel = $('#privateMember');
+    if (!note) return;
+    const memberId = sel ? sel.value : '';
+    if (!memberId) {
+      note.textContent = '회원에게 1:1 수업 수강권이 있으면 한 회차를 자동으로 사용하고, 없으면 수강권 없이 등록합니다. 그 시간은 다른 회원 화면에서 마감으로 보입니다.';
+      return;
+    }
+    const pass = privatePassOf(memberId);
+    note.textContent = pass
+      ? '1:1 수업 수강권 ' + pass.total_sessions + '회 중 ' + (Number(pass.used_sessions) || 0) + '회 사용 · 이번 예약으로 한 회차를 사용합니다.'
+      : '쓸 수 있는 1:1 수업 수강권이 없어 수강권 없이 등록합니다. (회원 화면에 「수강권 없이 예약」으로 표시) 그 시간은 다른 회원 화면에서 마감으로 보입니다.';
+  }
+
+  function openPrivateSheet(startHour) {
+    if (!isAdmin(state.profile)) return;
+    const dlg = $('#privateSheet');
+    if (!dlg) return;
+    const dateIso = state.adminDate || (state.overview && state.overview.today) || toIso(new Date());
+    state.adminDate = dateIso;
+    setMsg($('#privateSheetMsg'), '');
+    const btn = $('#privateConfirmBtn');
+    if (btn) { btn.disabled = false; btn.textContent = '1:1 수업 넣기'; }
+
+    $('#privateSheetBody').innerHTML =
+      '<label class="field"><span>회원</span><select id="privateMember"><option value="">회원을 골라 주세요</option></select></label>' +
+      '<div class="form-row">' +
+        '<label class="field"><span>날짜</span><input type="date" id="privateDate" value="' + escapeHtml(dateIso) + '" /></label>' +
+        '<label class="field"><span>시작 시간</span><select id="privateHour">' + privateHourOptions(startHour) + '</select></label>' +
+      '</div>' +
+      '<label class="field"><span>길이</span><select id="privateDuration">' +
+        '<option value="1">1시간</option>' +
+        '<option value="2">2시간 (90분 수업용)</option>' +
+      '</select></label>' +
+      '<p class="sheet-note sheet-note-quiet" id="privatePassNote">회원에게 1:1 수업 수강권이 있으면 한 회차를 자동으로 사용하고, 없으면 수강권 없이 등록합니다. 그 시간은 다른 회원 화면에서 마감으로 보입니다.</p>';
+
+    openDialog(dlg);
+    fillPrivateMembers();
+    ensureAdminMembers().then(() => {
+      fillPrivateMembers();
+      updatePrivateNote();
+    });
+  }
+
+  async function confirmPrivateBook() {
+    const memberId = $('#privateMember') ? $('#privateMember').value : '';
+    const dateIso = $('#privateDate') ? $('#privateDate').value : '';
+    const hour = $('#privateHour') ? $('#privateHour').value : '';
+    const duration = $('#privateDuration') ? $('#privateDuration').value : '1';
+    const msg = $('#privateSheetMsg');
+    if (!memberId) { setMsg(msg, '회원을 골라 주세요.'); return; }
+    if (!dateIso) { setMsg(msg, '날짜를 골라 주세요.'); return; }
+
+    const btn = $('#privateConfirmBtn');
+    if (btn) btn.disabled = true;
+    setMsg(msg, '넣는 중입니다…', true);
+    try {
+      const res = await rpc('admin_book_private', {
+        p_user_id: memberId,
+        p_date: dateIso,
+        p_start_hour: Number(hour),
+        p_duration_hours: Number(duration),
+        p_pass_id: null
+      });
+      if (!res || !res.ok) {
+        setMsg(msg, (res && res.message) || '1:1 수업을 넣지 못했습니다.');
+        return;
+      }
+      $('#privateSheet').close();
+      toast((res && res.message) || '1:1 수업을 넣었습니다.');
+      state.adminDate = dateIso;
+      const input = $('#adminDate');
+      if (input) input.value = dateIso;
+      await loadAdminDay();
+      loadAdminMembers(true);
+    } catch (err) {
+      setMsg(msg, authErrorText(err));
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   /* ---- 회원 · 수강권 ---- */
   function passesOf(memberId) {
     return (state.adminPasses || []).filter((p) => String(p.user_id) === String(memberId));
@@ -2019,7 +2143,8 @@
     '60': { 1: 30, 5: 30, 10: 90, 20: 150 },
     '120': { 1: 30, 5: 60, 10: 120, 20: 180 },
     yoga: { 1: 30, 5: 30, 10: 90, 20: 150 },
-    free: { 1: 90, 5: 90, 10: 180, 20: 180 }
+    free: { 1: 90, 5: 90, 10: 180, 20: 180 },
+    private: { 1: 30, 5: 60, 10: 120, 20: 180 }
   };
   function defaultDays(program, total) {
     const table = PASS_DAYS[program] || PASS_DAYS['60'];
@@ -2042,7 +2167,7 @@
       '</div>' +
       '<div class="pass-edit-grid">' +
         '<label class="field"><span>프로그램</span><select name="program_type">' +
-          ['60', '120', 'yoga', 'free'].map((k) =>
+          ['60', '120', 'yoga', 'free', 'private'].map((k) =>
             '<option value="' + k + '"' + (p.program_type === k ? ' selected' : '') + '>' + escapeHtml(PROGRAM_LABEL[k]) + '</option>'
           ).join('') +
         '</select></label>' +
@@ -2579,7 +2704,7 @@
   }
 
   function initSheets() {
-    ['bookSheet', 'cancelSheet', 'manualSheet', 'passSheet', 'nameSheet', 'activitySheet'].forEach((id) => {
+    ['bookSheet', 'cancelSheet', 'manualSheet', 'privateSheet', 'passSheet', 'nameSheet', 'activitySheet'].forEach((id) => {
       const dlg = document.getElementById(id);
       if (!dlg) return;
       dlg.addEventListener('click', (ev) => {
@@ -2596,6 +2721,8 @@
     if (cancelBtn) cancelBtn.addEventListener('click', confirmCancel);
     const manualBtn = $('#manualConfirmBtn');
     if (manualBtn) manualBtn.addEventListener('click', confirmManualBook);
+    const privateBtn = $('#privateConfirmBtn');
+    if (privateBtn) privateBtn.addEventListener('click', confirmPrivateBook);
   }
 
   /* ---------------------------------------------------------------- 인증 폼 */
@@ -2859,6 +2986,7 @@
     });
 
     document.addEventListener('change', (ev) => {
+      if (ev.target && ev.target.id === 'privateMember') { updatePrivateNote(); return; }
       const form = ev.target.closest ? ev.target.closest('.pass-edit') : null;
       if (!form) return;
       const name = ev.target.name;
@@ -2916,6 +3044,9 @@
 
     const blockDayBtn = $('#adminBlockDayBtn');
     if (blockDayBtn) blockDayBtn.addEventListener('click', toggleDayBlock);
+
+    const privateOpenBtn = $('#adminPrivateBtn');
+    if (privateOpenBtn) privateOpenBtn.addEventListener('click', () => openPrivateSheet(null));
 
     const blockAddBtn = $('#blockAddBtn');
     if (blockAddBtn) blockAddBtn.addEventListener('click', submitBlockPanel);

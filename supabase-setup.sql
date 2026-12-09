@@ -57,15 +57,19 @@ create index if not exists videos_chapter_sort_idx
 -- =============================================================================
 -- 3) 시간표 · 정원
 --    slot_kind  : 시간 칸의 종류
---      hb   = 60분·120분 훈련이 함께 쓰는 칸 (정원 7명, 한 시간 기준)
---      yoga = 도립 요가 (정원 10명)
---      free = 자율 훈련 (정원 7명)
+--      hb      = 60분·120분 훈련이 함께 쓰는 칸 (정원 7명, 한 시간 기준)
+--      yoga    = 도립 요가 (정원 10명)
+--      free    = 자율 훈련 (정원 7명)
+--      private = 1:1 수업 (정원 1명, 고정 시간표에 칸이 없고 관리자가 날짜·시간을 정해 넣음)
 --    program_settings : 수강권 종류와 시간 칸의 연결
 --      60분 수강권   → hb 칸 1시간
 --      120분 수강권  → hb 칸 2시간 연속 (두 시간 모두 자리가 있어야 함)
+--      1:1 수업      → private 칸. schedule_slots 에는 넣지 않습니다.
+--                      관리자가 관리 화면에서 날짜·시작 시간·길이(1·2시간)를 골라
+--                      admin_book_private() 로 예약하고, 그 시간은 다른 예약을 받지 않습니다.
 -- =============================================================================
 create table if not exists public.slot_kinds (
-  kind      text primary key check (kind in ('hb', 'yoga', 'free')),
+  kind      text primary key check (kind in ('hb', 'yoga', 'free', 'private')),
   label_ko  text not null,
   capacity  smallint not null check (capacity > 0)
 );
@@ -73,15 +77,22 @@ create table if not exists public.slot_kinds (
 comment on table public.slot_kinds is '시간 칸 종류와 한 시간 정원';
 comment on column public.slot_kinds.capacity is '한 시간(HH:00~HH+1:00)에 받을 수 있는 인원. 60분·120분은 hb 칸 정원을 함께 씁니다.';
 
+-- 이미 만들어진 표에는 위 create table 의 check 가 걸려 있지 않으므로 제약을 다시 맞춥니다.
+-- (1:1 수업 private 추가 · 여러 번 실행해도 안전)
+alter table public.slot_kinds drop constraint if exists slot_kinds_kind_check;
+alter table public.slot_kinds add constraint slot_kinds_kind_check
+  check (kind in ('hb', 'yoga', 'free', 'private'));
+
 insert into public.slot_kinds (kind, label_ko, capacity) values
-  ('hb',   '60분 · 120분', 7),
-  ('yoga', '도립 요가',    10),
-  ('free', '자율 훈련',    7)
+  ('hb',      '60분 · 120분', 7),
+  ('yoga',    '도립 요가',    10),
+  ('free',    '자율 훈련',    7),
+  ('private', '1:1 수업',     1)
 on conflict (kind) do update
   set label_ko = excluded.label_ko;   -- 정원(capacity)은 관리자가 바꾼 값을 덮어쓰지 않습니다
 
 create table if not exists public.program_settings (
-  program_type    text primary key check (program_type in ('60', '120', 'yoga', 'free')),
+  program_type    text primary key check (program_type in ('60', '120', 'yoga', 'free', 'private')),
   label_ko        text   not null,
   kind            text   not null references public.slot_kinds (kind),
   duration_hours  smallint not null check (duration_hours in (1, 2)),
@@ -91,11 +102,16 @@ create table if not exists public.program_settings (
 
 comment on table public.program_settings is '수강권 프로그램 정의 (시간 칸 종류·길이)';
 
+alter table public.program_settings drop constraint if exists program_settings_program_type_check;
+alter table public.program_settings add constraint program_settings_program_type_check
+  check (program_type in ('60', '120', 'yoga', 'free', 'private'));
+
 insert into public.program_settings (program_type, label_ko, kind, duration_hours, sort_order) values
-  ('60',   '60분 훈련',  'hb',   1, 1),
-  ('120',  '120분 훈련', 'hb',   2, 2),
-  ('yoga', '도립 요가',  'yoga', 1, 3),
-  ('free', '자율 훈련',  'free', 1, 4)
+  ('60',      '60분 훈련',  'hb',      1, 1),
+  ('120',     '120분 훈련', 'hb',      2, 2),
+  ('yoga',    '도립 요가',  'yoga',    1, 3),
+  ('free',    '자율 훈련',  'free',    1, 4),
+  ('private', '1:1 수업',   'private', 1, 5)
 on conflict (program_type) do update
   set label_ko       = excluded.label_ko,
       kind           = excluded.kind,
@@ -365,6 +381,26 @@ as $$
      and r.status in ('booked', 'attended', 'noshow')
      and p_hour >= r.start_hour
      and p_hour < r.start_hour + r.duration_hours;
+$$;
+
+-- 그 시간에 1:1 수업(private) 예약이 잡려 있는지 (booked·attended·noshow)
+--   1:1 수업은 훈련소를 혼자 쓰므로, 그 시간은 다른 프로그램으로 예약할 수 없습니다.
+create or replace function public.private_taken(p_date date, p_hour integer)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+      from public.reservations r
+     where r.slot_date = p_date
+       and r.slot_kind = 'private'
+       and r.status in ('booked', 'attended', 'noshow')
+       and p_hour >= r.start_hour
+       and p_hour < r.start_hour + r.duration_hours
+  );
 $$;
 
 -- 수강권의 남은 회차 (총 - 사용 - 예약됨)
@@ -687,12 +723,15 @@ begin
                           and not public.is_admin()
                           and public.slot_start_at(d.dt::date, s.start_hour) - interval '1 hour' <= now()),
                'open', (not bl.blocked
+                        and not public.private_taken(d.dt::date, s.start_hour)
                         and (public.slot_load(d.dt::date, s.start_hour, s.slot_kind) < k.capacity)
                         and (public.is_admin()
                              or public.slot_start_at(d.dt::date, s.start_hour) - interval '1 hour' > now())),
                'open_120', case when s.slot_kind = 'hb' then (
                    not bl.blocked
                    and not bl.blocked_next
+                   and not public.private_taken(d.dt::date, s.start_hour)
+                   and not public.private_taken(d.dt::date, s.start_hour + 1)
                    and exists (
                      select 1 from public.schedule_slots s2
                       where s2.version_id = v.id
@@ -766,6 +805,8 @@ $$;
 --      · 같은 수강권으로 동시에 여러 건이 들어와도 회차를 넘기지 않음(수강권 단위 잠금)
 --      · 관리자는 다른 회원 대신 예약할 수 있음(그 회원의 수강권 필요)
 --      · 관리자 본인 예약은 수강권 없이, 횟수·기간 제한 없이 (2026-12-08)
+--      · 1:1 수업(private)은 이 함수로 넣지 않음 → 관리자 화면의 admin_book_private() (2026-12-09)
+--      · 1:1 수업이 있는 시간은 다른 예약을 받지 않음
 create or replace function public.book_slot(
   p_date         date,
   p_start_hour   integer,
@@ -825,6 +866,13 @@ begin
 
   if v_kind is null then
     return jsonb_build_object('ok', false, 'code', 'program', 'message', '알 수 없는 수강권 종류입니다.');
+  end if;
+
+  -- 1:1 수업은 고정 시간표 칸이 없고 관리자가 날짜·시각을 직접 정하므로
+  -- 이 함수(회원·관리자 공용 예약)로는 넣지 않습니다. → admin_book_private()
+  if v_kind = 'private' then
+    return jsonb_build_object('ok', false, 'code', 'private_only',
+      'message', '1:1 수업은 관리 화면에서 넣어 주세요.');
   end if;
 
   if p_date is null then
@@ -965,6 +1013,14 @@ begin
 
   select k.capacity into v_capacity from public.slot_kinds k where k.kind = v_kind;
 
+  -- 1:1 수업이 잡힌 시간은 훈련소를 혼자 쓰므로 다른 예약을 받지 않습니다(관리자 포함).
+  for v_hour in p_start_hour .. (p_start_hour + v_duration - 1) loop
+    if public.private_taken(p_date, v_hour) then
+      return jsonb_build_object('ok', false, 'code', 'private_taken',
+        'message', to_char(make_time(v_hour, 0, 0), 'HH24:MI') || ' 시간에는 1:1 수업이 있어 예약할 수 없습니다.');
+    end if;
+  end loop;
+
   -- 정원 확인 (같은 시간에 동시에 예약이 들어와도 넘치지 않게 잠금)
   for v_hour in p_start_hour .. (p_start_hour + v_duration - 1) loop
     perform pg_advisory_xact_lock(
@@ -1067,10 +1123,6 @@ begin
   v_version := public.schedule_version_for(p_date);
   v_weekday := extract(dow from p_date)::smallint;
 
-  if v_version is null then
-    return jsonb_build_object('ok', true, 'date', p_date, 'weekday', v_weekday, 'version', null, 'slots', '[]'::jsonb);
-  end if;
-
   select jsonb_build_object(
     'ok', true,
     'date', p_date,
@@ -1081,26 +1133,29 @@ begin
        where b.block_date = p_date and b.hour is null
     ),
     'slots', coalesce((
-      select jsonb_agg(t.slot_json order by t.start_hour)
+      select jsonb_agg(t.slot_json order by t.start_hour, t.slot_kind)
         from (
-          select s.start_hour,
+          select b.start_hour,
+                 b.slot_kind,
                  jsonb_build_object(
-                   'start_hour', s.start_hour,
-                   'slot_kind', s.slot_kind,
+                   'start_hour', b.start_hour,
+                   'slot_kind', b.slot_kind,
                    'label', k.label_ko,
                    'capacity', k.capacity,
-                   'load', public.slot_load(p_date, s.start_hour, s.slot_kind),
-                   'past', (public.slot_start_at(p_date, s.start_hour) <= now()),
+                   'load', public.slot_load(p_date, b.start_hour, b.slot_kind),
+                   'past', (public.slot_start_at(p_date, b.start_hour) <= now()),
+                   -- 이 시간에 1:1 수업이 잡려 있으면 일반 예약은 받지 않습니다(화면에서 '+ 예약' 숨감).
+                   'private_blocked', public.private_taken(p_date, b.start_hour),
                    'blocked', exists (
-                     select 1 from public.blocked_slots b
-                      where b.block_date = p_date
-                        and (b.hour is null or b.hour = s.start_hour)
+                     select 1 from public.blocked_slots b2
+                      where b2.block_date = p_date
+                        and (b2.hour is null or b2.hour = b.start_hour)
                    ),
                    'blocked_reason', (
-                     select b.reason from public.blocked_slots b
-                      where b.block_date = p_date
-                        and (b.hour is null or b.hour = s.start_hour)
-                      order by b.hour nulls first
+                     select b2.reason from public.blocked_slots b2
+                      where b2.block_date = p_date
+                        and (b2.hour is null or b2.hour = b.start_hour)
+                      order by b2.hour nulls first
                       limit 1
                    ),
                    'reservations', coalesce((
@@ -1137,15 +1192,30 @@ begin
                        left join public.passes pa on pa.id = r.pass_id
                        left join public.program_settings ps on ps.program_type = r.program_type
                       where r.slot_date = p_date
-                        and r.slot_kind = s.slot_kind
+                        and r.slot_kind = b.slot_kind
                         and r.status in ('booked', 'attended', 'noshow')
-                        and s.start_hour >= r.start_hour
-                        and s.start_hour < r.start_hour + r.duration_hours
+                        and b.start_hour >= r.start_hour
+                        and b.start_hour < r.start_hour + r.duration_hours
                      ), '[]'::jsonb)
                  ) as slot_json
-            from public.schedule_slots s
-            join public.slot_kinds k on k.kind = s.slot_kind
-           where s.version_id = v_version and s.weekday = v_weekday
+            from (
+              -- 고정 시간표 칸
+              select s.start_hour, s.slot_kind
+                from public.schedule_slots s
+               where v_version is not null
+                 and s.version_id = v_version
+                 and s.weekday = v_weekday
+              union
+              -- 1:1 수업 칸 — 고정 시간표에 없는 시간도, 이미 다른 칸이 있는 시간도 따로 보여 줍니다.
+              select g.hour::smallint, 'private'::text
+                from public.reservations r
+                cross join lateral generate_series(
+                  r.start_hour, r.start_hour + r.duration_hours - 1) as g(hour)
+               where r.slot_date = p_date
+                 and r.slot_kind = 'private'
+                 and r.status in ('booked', 'attended', 'noshow')
+            ) b
+            join public.slot_kinds k on k.kind = b.slot_kind
         ) t
     ), '[]'::jsonb)
   ) into v_out;
@@ -1270,6 +1340,171 @@ begin
   return jsonb_build_object('ok', true, 'id', v_id, 'message', '수강권을 저장했습니다.');
 end;
 $$;
+
+-- 11-3-1) 1:1 수업 예약 (관리자) — 2026-12-09 추가 -------------------------------
+--    1:1 수업은 고정 시간표 칸이 없으므로, 관리자가 날짜·시작 시간·길이를 정해 넣습니다.
+--      · 길이: 1시간 또는 2시간 (90분 수업은 2시간으로 넣어 두 칸을 모두 막습니다)
+--      · 회원에게 쓸 수 있는 1:1 수업 수강권이 있으면 만료가 가까운 것부터 자동으로 한 회차 사용
+--      · 1:1 수업 수강권이 없으면 수강권 없이(단건) 등록 — pass_id null,
+--        회원의 '내 예약' 화면에도 '수강권 없이 예약'으로 나옵니다
+--      · 같은 시간에 다른 예약(어떤 프로그램이든)이 있으면 넣지 않습니다
+--        (훈련소를 혼자 쓰는 수업이라 겹쳐 잡지 않습니다)
+--      · 이 시간은 다른 회원 화면에서 '마감'으로 보이고 book_slot 에서도 거절됩니다
+--      · 예약 알림·구글 캘린더·활동 로그는 기존 예약과 같은 트리거가 처리합니다
+create or replace function public.admin_book_private(
+  p_user_id        uuid,
+  p_date           date,
+  p_start_hour     integer,
+  p_duration_hours integer default 1,
+  p_pass_id        uuid    default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_actor    uuid := auth.uid();
+  v_duration integer := coalesce(p_duration_hours, 1);
+  v_start_at timestamptz;
+  v_pass     public.passes%rowtype;
+  v_pass_id  uuid;
+  v_overlap  uuid;
+  v_booked   integer := 0;
+  v_id       uuid;
+  v_hour     integer;
+  v_name     text;
+begin
+  if not public.is_admin() then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', '관리자만 할 수 있습니다.');
+  end if;
+
+  if p_user_id is null then
+    return jsonb_build_object('ok', false, 'code', 'user', 'message', '회원을 골라 주세요.');
+  end if;
+
+  if not exists (
+    select 1 from public.profiles p
+     where p.id = p_user_id and (p.approved or p.role = 'admin')
+  ) then
+    return jsonb_build_object('ok', false, 'code', 'unapproved', 'message', '승인된 회원만 예약할 수 있습니다.');
+  end if;
+
+  if p_date is null then
+    return jsonb_build_object('ok', false, 'code', 'date', 'message', '날짜를 골라 주세요.');
+  end if;
+
+  if p_start_hour is null or p_start_hour < 0 or p_start_hour > 23 then
+    return jsonb_build_object('ok', false, 'code', 'time', 'message', '시작 시간이 올바르지 않습니다.');
+  end if;
+
+  if v_duration not in (1, 2) then
+    return jsonb_build_object('ok', false, 'code', 'duration', 'message', '1:1 수업 길이는 1시간 또는 2시간입니다.');
+  end if;
+
+  if p_start_hour + v_duration > 24 then
+    return jsonb_build_object('ok', false, 'code', 'time', 'message', '그 시간에 시작하면 자정을 넘깁니다. 다른 시간을 골라 주세요.');
+  end if;
+
+  v_start_at := public.slot_start_at(p_date, p_start_hour);
+  if v_start_at <= now() then
+    return jsonb_build_object('ok', false, 'code', 'past', 'message', '이미 지난 시간입니다.');
+  end if;
+
+  -- 같은 시간에 다른 예약(60·120·요가·자율·1:1)이 있으면 넣지 않습니다.
+  select r.id into v_overlap
+    from public.reservations r
+   where r.slot_date = p_date
+     and r.status in ('booked', 'attended', 'noshow')
+     and r.start_hour < p_start_hour + v_duration
+     and p_start_hour < r.start_hour + r.duration_hours
+   limit 1;
+
+  if v_overlap is not null then
+    return jsonb_build_object('ok', false, 'code', 'overlap',
+      'message', '그 시간에 이미 예약이 있습니다. 다른 시간을 골라 주세요.');
+  end if;
+
+  -- 수강권 고르기 — 지정하지 않으면 1:1 수업 수강권 중 만료가 가까운 것부터
+  if p_pass_id is not null then
+    select * into v_pass from public.passes pa where pa.id = p_pass_id and pa.user_id = p_user_id;
+    if v_pass.id is null then
+      return jsonb_build_object('ok', false, 'code', 'no_pass', 'message', '그 회원의 수강권을 찾을 수 없습니다.');
+    end if;
+    if v_pass.program_type <> 'private' then
+      return jsonb_build_object('ok', false, 'code', 'pass_mismatch', 'message', '1:1 수업 수강권이 아닙니다.');
+    end if;
+    if not v_pass.active then
+      return jsonb_build_object('ok', false, 'code', 'pass_inactive', 'message', '정지된 수강권입니다.');
+    end if;
+    if v_pass.expires_on < public.kst_today() then
+      return jsonb_build_object('ok', false, 'code', 'pass_expired', 'message', '유효기간이 지난 수강권입니다.');
+    end if;
+    if p_date > v_pass.expires_on then
+      return jsonb_build_object('ok', false, 'code', 'pass_expired_on_date',
+        'message', '예약하려는 날짜가 수강권 만료일을 지났습니다.');
+    end if;
+  else
+    select * into v_pass
+      from public.passes pa
+     where pa.user_id = p_user_id
+       and pa.program_type = 'private'
+       and pa.active
+       and pa.expires_on >= p_date
+       and (pa.total_sessions - pa.used_sessions - coalesce((
+              select count(*)::integer from public.reservations r
+               where r.pass_id = pa.id and r.status = 'booked'), 0)) > 0
+     order by pa.expires_on asc, pa.created_at asc
+     limit 1;
+  end if;
+
+  if v_pass.id is not null then
+    -- 같은 수강권으로 동시에 여러 건이 들어와도 회차를 넘기지 않게 잠급니다.
+    perform pg_advisory_xact_lock(hashtextextended('dorip-pass:' || v_pass.id::text, 0));
+
+    select count(*)::integer into v_booked
+      from public.reservations r
+     where r.pass_id = v_pass.id and r.status = 'booked';
+
+    if v_pass.used_sessions + v_booked >= v_pass.total_sessions then
+      return jsonb_build_object('ok', false, 'code', 'no_remaining', 'message', '남은 회차가 없습니다.');
+    end if;
+
+    v_pass_id := v_pass.id;
+  end if;
+
+  -- 같은 시간에 두 건이 동시에 들어오지 않게 시간 단위로 잠급니다.
+  for v_hour in p_start_hour .. (p_start_hour + v_duration - 1) loop
+    perform pg_advisory_xact_lock(
+      hashtextextended('dorip-slot:' || p_date::text || ':' || v_hour::text, 0));
+  end loop;
+
+  insert into public.reservations
+    (user_id, pass_id, slot_date, start_hour, duration_hours, slot_kind, program_type, status, created_by)
+  values
+    (p_user_id, v_pass_id, p_date, p_start_hour::smallint, v_duration, 'private', 'private', 'booked', v_actor)
+  returning id into v_id;
+
+  v_name := coalesce(public.activity_member_name(p_user_id), '회원');
+
+  return jsonb_build_object(
+    'ok', true,
+    'id', v_id,
+    'pass_id', v_pass_id,
+    'with_pass', (v_pass_id is not null),
+    'used_sessions', case when v_pass_id is null then null else v_pass.used_sessions + v_booked + 1 end,
+    'total_sessions', case when v_pass_id is null then null else v_pass.total_sessions end,
+    'message', case
+      when v_pass_id is null then format('%s님 1:1 수업을 수강권 없이 넣었습니다.', v_name)
+      else format('%s님 1:1 수업을 넣었습니다. (%s/%s회)', v_name,
+                  v_pass.used_sessions + v_booked + 1, v_pass.total_sessions)
+    end
+  );
+end;
+$$;
+
+comment on function public.admin_book_private(uuid, date, integer, integer, uuid) is
+  '관리자 1:1 수업 예약. 고정 시간표 없이 날짜·시작 시간·길이(1·2시간)를 정해 넣고, 회원의 1:1 수업 수강권이 있으면 한 회차를 자동 사용합니다. 수강권이 없으면 pass_id null 로 등록합니다.';
 
 -- 11-4) 차단해 둔 날·시간 목록 -------------------------------------------------
 --    오늘(p_from) 이후로 차단해 둔 슬롯을 날짜·시간 순으로 돌려줍니다.
@@ -1505,6 +1740,7 @@ revoke all on function public.kst_today() from public, anon, authenticated;
 revoke all on function public.slot_start_at(date, integer) from public, anon, authenticated;
 revoke all on function public.schedule_version_for(date) from public, anon, authenticated;
 revoke all on function public.slot_load(date, integer, text) from public, anon, authenticated;
+revoke all on function public.private_taken(date, integer) from public, anon, authenticated;
 revoke all on function public.pass_remaining(uuid) from public, anon, authenticated;
 revoke all on function public.is_admin() from public, anon;              -- 필요한 아래 grant 에서 authenticated 만 허용
 revoke all on function public.is_approved_member() from public, anon;   -- 같은 이유
@@ -1521,6 +1757,7 @@ revoke all on function public.cancel_my_reservation(uuid) from public, anon;
 revoke all on function public.admin_day_schedule(date) from public, anon;
 revoke all on function public.admin_set_reservation_status(uuid, text) from public, anon;
 revoke all on function public.admin_save_pass(uuid, uuid, text, integer, integer, date, date, boolean, text) from public, anon;
+revoke all on function public.admin_book_private(uuid, date, integer, integer, uuid) from public, anon;
 revoke all on function public.admin_list_blocked_slots(date) from public, anon;
 revoke all on function public.admin_set_block_slot(date, integer, boolean, text) from public, anon;
 
@@ -1533,6 +1770,7 @@ grant execute on function public.cancel_my_reservation(uuid) to authenticated;
 grant execute on function public.admin_day_schedule(date) to authenticated;
 grant execute on function public.admin_set_reservation_status(uuid, text) to authenticated;
 grant execute on function public.admin_save_pass(uuid, uuid, text, integer, integer, date, date, boolean, text) to authenticated;
+grant execute on function public.admin_book_private(uuid, date, integer, integer, uuid) to authenticated;
 grant execute on function public.admin_list_blocked_slots(date) to authenticated;
 grant execute on function public.admin_set_block_slot(date, integer, boolean, text) to authenticated;
 
@@ -1831,10 +2069,11 @@ begin
    where p.id = v_row.user_id;
 
   v_abbr := case v_row.program_type
-              when '60'   then '60'
-              when '120'  then '120'
-              when 'yoga' then '도립요가'
-              when 'free' then '자율'
+              when '60'      then '60'
+              when '120'     then '120'
+              when 'yoga'    then '도립요가'
+              when 'free'    then '자율'
+              when 'private' then '1:1'
               else coalesce((select ps.label_ko from public.program_settings ps
                               where ps.program_type = v_row.program_type), '수업')
             end;

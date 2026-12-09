@@ -968,6 +968,12 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .aslot.is-blocked .aslot-head { background: var(--danger-soft); }
 .aslot-prog.is-blocked { color: var(--danger-text); }
 
+/* 1:1 수업 칸 — 일반 수업과 눈에 띄게 구분 */
+.aslot.is-private { border-color: var(--accent-line); }
+.aslot.is-private .aslot-head { background: var(--accent-soft); }
+.aslot-prog.is-private { color: var(--accent); }
+.aslot-prog .badge.is-accent { margin-right: 2px; }
+
 .admin-block-panel { display: grid; gap: 12px; margin-top: 18px; }
 .admin-block-panel .panel-toolbar { flex-wrap: wrap; }
 .blocked-list { display: grid; gap: 8px; }
