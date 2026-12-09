@@ -1967,6 +1967,18 @@
     return (Number(p.used_sessions) || 0) < (Number(p.total_sessions) || 0);
   }
 
+  /* 수강권 칩 모양 — 활성(강조색) / 다 쓴 수강권(완료·취소선) / 만료 / 정지 */
+  function passChipState(p, today) {
+    if (isPassActive(p, today)) return { cls: 'is-accent', suffix: '' };
+    const used = Number(p.used_sessions) || 0;
+    const total = Number(p.total_sessions) || 0;
+    const exhausted = total > 0 && used >= total;
+    if (String(p.expires_on) < today) return { cls: '', suffix: ' · 만료' };
+    if (p.active !== true) return { cls: '', suffix: ' · 정지' };
+    if (exhausted) return { cls: 'is-done', suffix: ' · 완료' };
+    return { cls: '', suffix: '' };
+  }
+
   function memberPassesFor(memberId, program) {
     const ps = passesOf(memberId);
     return program === 'all' ? ps : ps.filter((p) => p.program_type === program);
@@ -2097,13 +2109,12 @@
       const ps = passesOf(m.id).sort((a, b) => String(b.expires_on).localeCompare(String(a.expires_on)));
       const passChips = ps.length
         ? ps.map((p) => {
-            const expired = String(p.expires_on) < today;
-            const cls = (!p.active || expired) ? '' : 'is-accent';
+            const st = passChipState(p, today);
             const booked = passBooked(p);
-            return '<span class="badge ' + cls + '">' + escapeHtml(PROGRAM_LABEL[p.program_type] || p.program_type) +
+            return '<span class="badge ' + st.cls + '">' + escapeHtml(PROGRAM_LABEL[p.program_type] || p.program_type) +
               ' 사용 ' + (Number(p.used_sessions) || 0) + '/' + p.total_sessions + '회' +
               (booked ? ' · 예약 ' + booked : '') +
-              (expired ? ' · 만료' : (!p.active ? ' · 정지' : '')) + '</span>';
+              st.suffix + '</span>';
           }).join('')
         : '<span class="badge">수강권 없음</span>';
 

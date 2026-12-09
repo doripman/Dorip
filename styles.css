@@ -771,6 +771,16 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .badge.is-warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft); }
 .badge.is-danger { color: var(--danger-text); border-color: var(--danger-line); background: var(--danger-soft); }
 .badge.is-accent { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+/* 회차를 다 쓴 수강권 — 활성(강조색)과 헷갈리지 않게 흐린 회색 + 취소선 */
+.badge.is-done {
+  color: var(--faint);
+  border-color: var(--line);
+  background: transparent;
+  font-weight: 600;
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  text-decoration-color: currentColor;
+}
 
 .empty { text-align: center; color: var(--muted); font-size: 13.5px; padding: 26px 16px; }
 
