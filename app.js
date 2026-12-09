@@ -766,7 +766,7 @@
 
     $('#myHello').textContent = displayName() + '님';
     $('#mySub').textContent = state.overview
-      ? '오늘 ' + fmtLong(state.overview.today) + ' · 예약은 2주 앞까지'
+      ? '오늘 ' + fmtLong(state.overview.today) + ' · 예약은 2주 앞까지 가능합니다.'
       : '수강권과 예약을 불러오고 있습니다.';
 
     renderPasses();
@@ -803,7 +803,7 @@
         if (bodyEl) bodyEl.hidden = false;
         $('#myGate').hidden = true;
         $('#mySub').textContent = state.overview
-          ? '오늘 ' + fmtLong(state.overview.today) + ' · 예약은 2주 앞까지'
+          ? '오늘 ' + fmtLong(state.overview.today) + ' · 예약은 2주 앞까지 가능합니다.'
           : '';
       }
     } catch (err) {
