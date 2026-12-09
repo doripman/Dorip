@@ -3432,16 +3432,16 @@ notify pgrst, 'reload schema';
 --   from public.admin_activity_logs where event_type = 'pass_deleted' order by created_at desc;
 
 -- =============================================================================
--- 17) 회원 알림(상단 종) — 본인 예약의 확정·취소·수업 완료만 (2026-12-09 추가)
+-- 21) 회원 알림(상단 종) — 본인 예약의 확정·취소·수업 완료만 (2026-12-09 추가)
 --     profiles.activity_seen_at 칸과 조회·읽음 함수입니다.
 --     회원에게는 target_user_id = auth.uid() 인 세 가지 이벤트만 돌려주고,
 --     다른 회원·노쇼·가입·승인·수강권·차단 로그는 절대 돌려주지 않습니다.
 -- =============================================================================
 
+-- 21-1) 칸 ---------------------------------------------------------------------
 alter table public.profiles add column if not exists activity_seen_at timestamptz;
 
--- -----------------------------------------------------------------------------
--- 2) 회원용 알림 조회 — 본인 예약의 확정·취소·수업 완료만
+-- 21-2) 회원용 알림 조회 — 본인 예약의 확정·취소·수업 완료만
 -- -----------------------------------------------------------------------------
 create or replace function public.member_list_activity_logs(
   p_limit  integer default 40,
@@ -3566,7 +3566,7 @@ comment on function public.member_list_activity_logs(integer, integer) is
   '회원 본인 예약의 확정·취소·수업 완료 알림만 최신순으로 돌려줍니다. 다른 회원·노쇼·가입·수강권·차단 로그는 제외.';
 
 -- -----------------------------------------------------------------------------
--- 3) 알림 창을 열었을 때 '본 시각' 저장
+-- 21-3) 알림 창을 열었을 때 '본 시각' 저장
 -- -----------------------------------------------------------------------------
 create or replace function public.member_mark_activity_seen()
 returns jsonb
@@ -3599,7 +3599,7 @@ comment on function public.member_mark_activity_seen() is
   '회원이 알림 창을 열었을 때 profiles.activity_seen_at 을 지금 시각으로 저장합니다.';
 
 -- -----------------------------------------------------------------------------
--- 4) 권한 — 로그인한 사용자만. 표는 그대로 관리자만 읽습니다.
+-- 21-4) 권한 — 로그인한 사용자만. 표는 그대로 관리자만 읽습니다.
 -- -----------------------------------------------------------------------------
 revoke all on function public.member_list_activity_logs(integer, integer) from public, anon;
 revoke all on function public.member_mark_activity_seen()                   from public, anon;
