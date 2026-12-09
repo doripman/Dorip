@@ -773,10 +773,11 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .badge.is-accent { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
 /* 회차를 다 쓴 수강권 — 활성(강조색)과 헷갈리지 않게 흐린 회색 + 취소선 */
 .badge.is-done {
-  color: var(--faint);
+  color: var(--muted);
   border-color: var(--line);
   background: transparent;
   font-weight: 600;
+  opacity: .82;
   text-decoration: line-through;
   text-decoration-thickness: 1px;
   text-decoration-color: currentColor;
