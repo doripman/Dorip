@@ -2,7 +2,7 @@
    홈 화면에 앱처럼 설치되게 하고, 관리자에게 예약·취소 알림을 띄웁니다.
    캐시를 두지 않고 그때그때 받아오므로, 사이트를 고치면 바로 반영됩니다. */
 
-const SW_VERSION = 'dorip-sw-v53';
+const SW_VERSION = 'dorip-sw-v54';
 
 self.addEventListener('install', () => self.skipWaiting());
 
