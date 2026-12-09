@@ -42,6 +42,9 @@
   const MEMBER_STATUS_LABEL = { all: '전체', active: '활성', inactive: '비활성' };
   const MEMBER_PROGRAM_LABEL = { all: '전체', '60': '60분', '120': '120분', yoga: '요가', private: '1:1', free: '자율' };
 
+  /* 훈련 기록 — 한 페이지에 5개씩, 기본은 접힌 채로 */
+  const HISTORY_PAGE_SIZE = 5;
+
   /* ---- 한국 달력 빨간날 (일요일 + 법정공휴일·대체공휴일) ----
     2026~2028년. 2026년부터 노동절(5/1)·제헌절(7/17)도 공휴일입니다.
     값은 [달력에 보이는 짧은 이름, 전체 이름] 입니다. */
@@ -117,6 +120,10 @@
     myLoadedAt: 0,
     bookingBusy: false,
     pendingCancel: null,
+    historyOpen: false,
+    historyPage: 1,
+    historyPast: [],
+    historyBusy: false,
 
     adminTab: 'schedule',
     adminDate: null,
@@ -1062,11 +1069,87 @@
     }
 
     if (!past.length) {
-      history.innerHTML = '';
       if (historyEmpty) historyEmpty.hidden = false;
     } else {
       if (historyEmpty) historyEmpty.hidden = true;
-      history.innerHTML = past.slice(0, 40).map((r) => reservationCard(r, false)).join('');
+    }
+
+    state.historyPast = past;
+    renderHistory();
+  }
+
+  /* ---- 훈련 기록 — 접기/펼치기 · 5개씩 페이지 · 삭제 ---- */
+  function setHistoryOpen(open) {
+    state.historyOpen = !!open;
+    const body = $('#historyBody');
+    const head = $('#historyToggle');
+    if (body) body.hidden = !state.historyOpen;
+    if (head) head.setAttribute('aria-expanded', state.historyOpen ? 'true' : 'false');
+  }
+
+  function renderHistory() {
+    const list = $('#historyList');
+    const empty = $('#historyEmpty');
+    const pager = $('#historyPager');
+    const label = $('#historyPageLabel');
+    const prev = $('#historyPrev');
+    const next = $('#historyNext');
+    const count = $('#historyCount');
+    if (!list) return;
+
+    const items = state.historyPast || [];
+    if (count) count.textContent = items.length ? items.length + '건' : '0건';
+
+    const pages = Math.max(1, Math.ceil(items.length / HISTORY_PAGE_SIZE));
+    if (state.historyPage > pages) state.historyPage = pages;
+    if (state.historyPage < 1) state.historyPage = 1;
+
+    const start = (state.historyPage - 1) * HISTORY_PAGE_SIZE;
+    const pageItems = items.slice(start, start + HISTORY_PAGE_SIZE);
+
+    if (!items.length) {
+      list.innerHTML = '';
+      if (empty) empty.hidden = false;
+    } else {
+      if (empty) empty.hidden = true;
+      list.innerHTML = pageItems.map((r) => reservationCard(r, false)).join('');
+    }
+
+    if (pager) pager.hidden = pages <= 1;
+    if (label) label.textContent = state.historyPage + ' / ' + pages;
+    if (prev) prev.disabled = state.historyPage <= 1;
+    if (next) next.disabled = state.historyPage >= pages;
+  }
+
+  function shiftHistoryPage(delta) {
+    const pages = Math.max(1, Math.ceil((state.historyPast || []).length / HISTORY_PAGE_SIZE));
+    const nextPage = Math.min(pages, Math.max(1, state.historyPage + Number(delta || 0)));
+    if (nextPage === state.historyPage) return;
+    state.historyPage = nextPage;
+    renderHistory();
+  }
+
+  async function hideHistoryItem(id) {
+    if (!id || state.historyBusy) return;
+    if (!window.confirm('이 훈련 기록을 삭제할까요?')) return;
+    state.historyBusy = true;
+    try {
+      const res = await rpc('member_hide_reservation_history', { p_reservation_id: id });
+      if (!res || !res.ok) {
+        toast((res && res.message) || '삭제하지 못했습니다.');
+        return;
+      }
+      const list = (state.overview && state.overview.reservations) || [];
+      if (state.overview) {
+        state.overview.reservations = list.filter((r) => String(r.id) !== String(id));
+      }
+      state.historyPast = (state.historyPast || []).filter((r) => String(r.id) !== String(id));
+      toast((res && res.message) || '훈련 기록을 삭제했습니다.');
+      renderBookings();
+    } catch (err) {
+      toast(authErrorText(err));
+    } finally {
+      state.historyBusy = false;
     }
   }
 
@@ -1080,7 +1163,8 @@
         ? '<button class="btn-mini is-danger" type="button" data-cancel-res="' + escapeHtml(r.id) + '">취소</button>'
         : '<span class="badge">취소 불가</span>';
     } else {
-      action = '<span class="badge ' + (STATUS_BADGE[r.status] || '') + '">' + escapeHtml(STATUS_LABEL[r.status] || r.status) + '</span>';
+      action = '<span class="badge ' + (STATUS_BADGE[r.status] || '') + '">' + escapeHtml(STATUS_LABEL[r.status] || r.status) + '</span>' +
+        '<button class="btn-mini bk-del" type="button" data-hide-res="' + escapeHtml(r.id) + '">삭제</button>';
     }
     return '<div class="bk-card">' +
       '<div class="bk-date"><b>' + fmtDot(r.slot_date) + '</b><span>' + WEEKDAYS[r.weekday] + '</span></div>' +
@@ -1465,16 +1549,16 @@
     const blockedAll = !!day.blocked_all_day;
     if (dayBlockBtn) {
       dayBlockBtn.disabled = false;
-      dayBlockBtn.textContent = blockedAll ? '종일 차단 해제' : '이 날 종일 차단';
+      dayBlockBtn.textContent = blockedAll ? '전체 차단 해제' : '이 날 전체 차단';
       dayBlockBtn.classList.toggle('btn-danger', blockedAll);
     }
     if (blockNote) {
-      blockNote.textContent = blockedAll ? '종일 예약이 차단되어 있습니다.' : '';
+      blockNote.textContent = blockedAll ? '전체 예약이 차단되어 있습니다.' : '';
     }
     if (summary) {
       summary.innerHTML = fmtLong(day.date) + ' · <strong>' + slots.length + '타임</strong>' +
         (day.version_label ? ' · ' + escapeHtml(day.version_label) + ' 시간표' : '') +
-        (blockedAll ? ' · <span class="day-summary-block">종일 차단</span>' : '');
+        (blockedAll ? ' · <span class="day-summary-block">전체 차단</span>' : '');
     }
 
     if (!slots.length) {
@@ -1630,9 +1714,9 @@
     if (total > 0) {
       const ok = await askConfirm({
         eyebrow: '예약 차단',
-        title: fmtLong(dateIso) + '을 종일 차단할까요?',
+        title: fmtLong(dateIso) + '을 전체 차단할까요?',
         body: '이미 예약 ' + total + '명이 있습니다. 예약은 그대로 두고 그 날의 새 예약만 차단합니다.',
-        okText: '종일 차단',
+        okText: '전체 차단',
         danger: true
       });
       if (!ok) return;
@@ -1850,7 +1934,7 @@
     }
   }
 
-  /* ---- 1:1 수업 넣기 (관리자) ---- */
+  /* ---- 1:1 수업 추가 (관리자) ---- */
   function privateHourOptions(selected) {
     let html = '';
     for (let h = 9; h <= 22; h++) {
@@ -1906,7 +1990,7 @@
     state.adminDate = dateIso;
     setMsg($('#privateSheetMsg'), '');
     const btn = $('#privateConfirmBtn');
-    if (btn) { btn.disabled = false; btn.textContent = '1:1 수업 넣기'; }
+    if (btn) { btn.disabled = false; btn.textContent = '1:1 수업 추가'; }
 
     $('#privateSheetBody').innerHTML =
       '<label class="field"><span>회원</span><select id="privateMember"><option value="">회원을 골라 주세요</option></select></label>' +
@@ -3308,6 +3392,13 @@
 
       const cancelRes = t.closest('[data-cancel-res]');
       if (cancelRes) { openCancelSheet(cancelRes.getAttribute('data-cancel-res')); return; }
+
+      /* 훈련 기록 — 접기/펼치기 · 페이지 이동 · 삭제 */
+      if (t.closest('#historyToggle')) { setHistoryOpen(!state.historyOpen); return; }
+      if (t.closest('#historyPrev')) { shiftHistoryPage(-1); return; }
+      if (t.closest('#historyNext')) { shiftHistoryPage(1); return; }
+      const hideRes = t.closest('[data-hide-res]');
+      if (hideRes) { hideHistoryItem(hideRes.getAttribute('data-hide-res')); return; }
 
       const memberMore = t.closest('[data-member-more]');
       if (memberMore) { openMemberMenu(memberMore); return; }

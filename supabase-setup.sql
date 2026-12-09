@@ -278,11 +278,17 @@ create table if not exists public.reservations (
                     check (status in ('booked', 'attended', 'noshow', 'canceled')),
   created_by      uuid,
   canceled_at     timestamptz,
+  -- 회원이 자기 화면(내 예약 → 훈련 기록)에서 지운 시각 — 행은 지우지 않습니다
+  member_hidden_at timestamptz,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now()
 );
 
+-- 이미 만들어 둔 DB에도 칸을 더합니다 (여러 번 실행해도 안전)
+alter table public.reservations add column if not exists member_hidden_at timestamptz;
+
 comment on table  public.reservations is '수업 예약. 인원수 계산은 booked·attended·noshow 만 셉니다.';
+comment on column public.reservations.member_hidden_at is '회원이 자기 화면에서 지운 시각. null 이면 그대로 보입니다. 행 자체는 지우지 않습니다.';
 comment on column public.reservations.pass_id is '사용한 수강권. 관리자가 본인 명의로 수강권 없이 잡은 예약은 null.';
 comment on column public.reservations.status is 'booked 예약됨 | attended 출석 | noshow 노쇼(차감) | canceled 취소됨';
 
@@ -588,6 +594,8 @@ create trigger touch_reservations_updated_at
 
 -- 10-1) 내 수강권 · 예약 · 훈련 기록 -----------------------------------------
 --    돌려주는 값에는 내 것만 들어갑니다. 남의 이름·인원수는 없습니다.
+--    회원이 자기 화면에서 지운 훈련 기록(member_hidden_at)은 빼고 내려주되,
+--    회차(session_index)는 전체 기록으로 센 값을 그대로 써서 번호가 밀리지 않습니다.
 create or replace function public.get_my_overview()
 returns jsonb
 language plpgsql
@@ -691,12 +699,15 @@ begin
                    'cancel_deadline', public.slot_start_at(r.slot_date, r.start_hour) - interval '2 hours'
                  ) as obj,
                  r.slot_date,
-                 r.start_hour
+                 r.start_hour,
+                 -- 회원이 지운 기록인지 — 마지막에 거르기만 하고, 회차 계산에는 넣습니다.
+                 r.member_hidden_at
             from public.reservations r
             left join public.passes pa on pa.id = r.pass_id
             left join public.program_settings ps on ps.program_type = r.program_type
            where r.user_id = v_uid
         ) t
+       where t.member_hidden_at is null
     ), '[]'::jsonb)
   ) into v_out;
 
@@ -3610,3 +3621,75 @@ notify pgrst, 'reload schema';
 
 -- 확인용
 -- select public.member_list_activity_logs(10, 0);   -- 로그인한 회원 세션에서
+
+-- =============================================================================
+-- 22) 회원 훈련 기록 삭제 — 내 예약 → 훈련 기록 (2026-12-10 추가)
+--    · 회원이 자기 화면에서 기록 한 건을 지웁니다(reservations.member_hidden_at).
+--      행은 지우지 않으므로 관리자 예약 현황·수강권 회차·활동 로그는 그대로입니다.
+--    · 본인 기록만, 다가오는 예약(status='booked' 이고 오늘 이후)은 지울 수 없습니다.
+-- =============================================================================
+-- -----------------------------------------------------------------------------
+-- 22-1) 회원이 자기 훈련 기록 지우기
+-- -----------------------------------------------------------------------------
+create or replace function public.member_hide_reservation_history(p_reservation_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_row   public.reservations%rowtype;
+  v_today date := public.kst_today();
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'auth', 'message', '로그인이 필요합니다.');
+  end if;
+
+  if p_reservation_id is null then
+    return jsonb_build_object('ok', false, 'code', 'id', 'message', '지울 기록을 찾을 수 없습니다.');
+  end if;
+
+  select * into v_row
+    from public.reservations r
+   where r.id = p_reservation_id;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'message', '지울 기록을 찾을 수 없습니다.');
+  end if;
+
+  -- 본인 기록만
+  if v_row.user_id <> v_uid then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', '본인 훈련 기록만 지울 수 있습니다.');
+  end if;
+
+  -- 다가오는 예약은 지울 수 없습니다 (예약 취소를 써야 합니다)
+  if v_row.status = 'booked' and v_row.slot_date >= v_today then
+    return jsonb_build_object('ok', false, 'code', 'upcoming',
+                              'message', '다가오는 예약은 지울 수 없습니다. 예약을 취소해 주세요.');
+  end if;
+
+  if v_row.member_hidden_at is not null then
+    return jsonb_build_object('ok', true, 'id', v_row.id, 'message', '이미 지운 기록입니다.');
+  end if;
+
+  update public.reservations
+     set member_hidden_at = now(),
+         updated_at       = now()
+   where id = p_reservation_id
+     and user_id = v_uid;
+
+  return jsonb_build_object('ok', true, 'id', p_reservation_id, 'message', '훈련 기록을 삭제했습니다.');
+end;
+$$;
+
+comment on function public.member_hide_reservation_history(uuid) is
+  '회원이 자기 훈련 기록 한 건을 화면에서 지웁니다(member_hidden_at). 본인 기록만, 다가오는 예약은 제외. 수강권 회차·관리자 화면·활동 로그는 그대로입니다.';
+
+-- -----------------------------------------------------------------------------
+-- 22-2) 권한 — 로그인한 회원만
+-- -----------------------------------------------------------------------------
+revoke all on function public.member_hide_reservation_history(uuid) from public, anon;
+grant execute on function public.member_hide_reservation_history(uuid) to authenticated;
+
+notify pgrst, 'reload schema';

@@ -25,7 +25,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/DAEAM_LEE_TAE_JOON.woff2" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="styles.css?v=44" />
+<link rel="stylesheet" href="styles.css?v=45" />
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -561,12 +561,23 @@
           <p class="empty" id="upcomingEmpty" hidden>예약한 수업이 없습니다. 위에서 날짜와 시간을 골라 예약해 주세요.</p>
         </section>
 
-        <section class="my-block">
-          <div class="block-head">
-            <h3>훈련 기록</h3>
+        <section class="my-block" id="historyBlock">
+          <h3 class="history-head">
+            <button class="history-toggle" type="button" id="historyToggle" aria-expanded="false" aria-controls="historyBody">
+              <span class="history-title">훈련 기록</span>
+              <span class="badge history-count" id="historyCount"></span>
+              <span class="history-chevron" aria-hidden="true">▾</span>
+            </button>
+          </h3>
+          <div class="history-body" id="historyBody" hidden>
+            <div class="booking-list" id="historyList"></div>
+            <div class="pager" id="historyPager" hidden>
+              <button class="pager-btn" type="button" id="historyPrev">‹ 이전</button>
+              <span class="pager-label" id="historyPageLabel"></span>
+              <button class="pager-btn" type="button" id="historyNext">다음 ›</button>
+            </div>
+            <p class="empty" id="historyEmpty" hidden>아직 수업 기록이 없습니다.</p>
           </div>
-          <div class="booking-list" id="historyList"></div>
-          <p class="empty" id="historyEmpty" hidden>아직 수업 기록이 없습니다.</p>
         </section>
       </div>
     </div>
@@ -662,8 +673,8 @@
           <div class="date-strip" id="adminDateStrip" role="tablist" aria-label="관리 날짜"></div>
           <p class="day-summary" id="adminDaySummary"></p>
           <div class="admin-block-bar">
-            <button class="btn btn-primary btn-sm" type="button" id="adminPrivateBtn">1:1 수업 넣기</button>
-            <button class="btn btn-ghost btn-sm" type="button" id="adminBlockDayBtn">이 날 종일 차단</button>
+            <button class="btn btn-primary btn-sm" type="button" id="adminPrivateBtn">1:1 수업 추가</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="adminBlockDayBtn">이 날 전체 차단</button>
             <span class="admin-block-note" id="adminBlockNote"></span>
           </div>
           <div class="admin-slot-list" id="adminSlotList"></div>
@@ -873,7 +884,7 @@
     <header class="sheet-head">
       <div>
         <p class="sheet-eyebrow">1:1 수업</p>
-        <h3 id="privateSheetTitle">1:1 수업 넣기</h3>
+        <h3 id="privateSheetTitle">1:1 수업 추가</h3>
       </div>
       <button class="sheet-close" type="button" data-close-sheet aria-label="닫기">✕</button>
     </header>
@@ -881,7 +892,7 @@
     <p class="form-msg" id="privateSheetMsg" role="alert"></p>
     <div class="sheet-actions">
       <button class="btn btn-ghost" type="button" data-close-sheet>닫기</button>
-      <button class="btn btn-primary" type="button" id="privateConfirmBtn">1:1 수업 넣기</button>
+      <button class="btn btn-primary" type="button" id="privateConfirmBtn">1:1 수업 추가</button>
     </div>
   </div>
 </dialog>
@@ -1014,6 +1025,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
 <script src="config.js?v=21"></script>
-<script src="app.js?v=46"></script>
+<script src="app.js?v=47"></script>
 </body>
 </html>
