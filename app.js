@@ -1498,7 +1498,7 @@
             '<span class="badge ' + (STATUS_BADGE[r.status] || '') + '">' + escapeHtml(STATUS_LABEL[r.status] || r.status) + '</span>' +
             '<span class="ap-meta">' + escapeHtml(r.label) + (isStart ? '' : ' · ' + hh(r.start_hour) + '부터') + '</span>' +
           '</div>' +
-          '<div class="ap-line">' +
+          '<div class="ap-line ap-line-foot">' +
             '<span class="ap-meta">' + escapeHtml(sessionText) + carText + '</span>' +
             '<div class="ap-actions">' + actions + '</div>' +
           '</div>' +
