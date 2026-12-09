@@ -122,6 +122,8 @@
     adminPasses: null,
     adminBooked: null,
     adminBlocks: null,
+    memberStatusFilter: 'all',
+    memberProgramFilter: 'all',
     myTried: false,
     adminError: '',
     activity: [],
@@ -1957,6 +1959,65 @@
     return (state.adminBooked && state.adminBooked[p.id]) || 0;
   }
 
+  /* 수강권이 지금 쓸 수 있는 상태인지 — 사용 중(정지 아님) + 만료 전 + 회차 남음 */
+  function isPassActive(p, today) {
+    if (!p || p.active !== true) return false;
+    const expires = p.expires_on ? String(p.expires_on) : '';
+    if (!expires || expires < today) return false;
+    return (Number(p.used_sessions) || 0) < (Number(p.total_sessions) || 0);
+  }
+
+  function memberPassesFor(memberId, program) {
+    const ps = passesOf(memberId);
+    return program === 'all' ? ps : ps.filter((p) => p.program_type === program);
+  }
+
+  /* 훈련 분류 × 수강권 상태 교차 필터 */
+  function memberMatchesFilters(member, status, program, today) {
+    const ps = memberPassesFor(member.id, program);
+    const anyActive = ps.some((p) => isPassActive(p, today));
+    if (program === 'all') {
+      if (status === 'active') return anyActive;
+      if (status === 'inactive') return !anyActive;
+      return true;
+    }
+    if (status === 'all') return ps.length > 0;
+    if (status === 'active') return anyActive;
+    return ps.length > 0 && !anyActive;
+  }
+
+  function paintMemberFilterButtons(members, today) {
+    const status = state.memberStatusFilter;
+    const program = state.memberProgramFilter;
+    $$('[data-member-status]').forEach((el) => {
+      const value = el.getAttribute('data-member-status');
+      const n = members.filter((m) => memberMatchesFilters(m, value, program, today)).length;
+      const slot = el.querySelector('.chip-n');
+      if (slot) slot.textContent = String(n);
+      const on = value === status;
+      el.classList.toggle('is-active', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    $$('[data-member-program]').forEach((el) => {
+      const value = el.getAttribute('data-member-program');
+      const n = members.filter((m) => memberMatchesFilters(m, status, value, today)).length;
+      const slot = el.querySelector('.chip-n');
+      if (slot) slot.textContent = String(n);
+      const on = value === program;
+      el.classList.toggle('is-active', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function setMemberFilter(kind, value) {
+    if (kind === 'status') {
+      state.memberStatusFilter = ['all', 'active', 'inactive'].indexOf(value) === -1 ? 'all' : value;
+    } else {
+      state.memberProgramFilter = ['all', '60', '120', 'yoga', 'private', 'free'].indexOf(value) === -1 ? 'all' : value;
+    }
+    renderMembers();
+  }
+
   async function ensureAdminMembers(force) {
     if (state.adminMembers && state.adminPasses && !force) return;
     if (!state.sb || !isAdmin(state.profile)) return;
@@ -1991,21 +2052,41 @@
   function renderMembers() {
     const list = $('#memberList');
     const empty = $('#memberEmpty');
+    const filterEmpty = $('#memberFilterEmpty');
+    const bar = $('#memberFilter');
     if (!list) return;
     const members = state.adminMembers || [];
     const count = $('#memberCount');
-    if (count) count.textContent = members.length ? String(members.length) : '';
 
     if (!members.length) {
       list.innerHTML = '';
+      if (bar) bar.hidden = true;
       if (empty) empty.hidden = false;
+      if (filterEmpty) filterEmpty.hidden = true;
+      if (count) count.textContent = '';
       return;
     }
     if (empty) empty.hidden = true;
+    if (bar) bar.hidden = false;
 
     const today = (state.overview && state.overview.today) || toIso(new Date());
+    if (['all', 'active', 'inactive'].indexOf(state.memberStatusFilter) === -1) state.memberStatusFilter = 'all';
+    if (['all', '60', '120', 'yoga', 'private', 'free'].indexOf(state.memberProgramFilter) === -1) state.memberProgramFilter = 'all';
+    const status = state.memberStatusFilter;
+    const program = state.memberProgramFilter;
 
-    list.innerHTML = members.map((m) => {
+    paintMemberFilterButtons(members, today);
+
+    const shown = members.filter((m) => memberMatchesFilters(m, status, program, today));
+    const filtering = status !== 'all' || program !== 'all';
+    if (count) count.textContent = filtering ? shown.length + ' / ' + members.length : String(members.length);
+    if (filterEmpty) filterEmpty.hidden = shown.length > 0;
+    if (!shown.length) {
+      list.innerHTML = '';
+      return;
+    }
+
+    list.innerHTML = shown.map((m) => {
       const name = m.name || (m.email || '').split('@')[0] || '이름 없음';
       const badges = [];
       if (m.role === 'admin') badges.push('<span class="badge is-admin">관리자</span>');
@@ -3068,6 +3149,12 @@
 
       const actFilter = t.closest('[data-activity-filter]');
       if (actFilter) { setActivityFilter(actFilter.getAttribute('data-activity-filter')); return; }
+
+      const memberStatusChip = t.closest('[data-member-status]');
+      if (memberStatusChip) { setMemberFilter('status', memberStatusChip.getAttribute('data-member-status')); return; }
+
+      const memberProgramChip = t.closest('[data-member-program]');
+      if (memberProgramChip) { setMemberFilter('program', memberProgramChip.getAttribute('data-member-program')); return; }
 
       const chip = t.closest('[data-chapter]');
       if (chip) {

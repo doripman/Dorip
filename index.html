@@ -25,7 +25,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/DAEAM_LEE_TAE_JOON.woff2" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="styles.css?v=36" />
+<link rel="stylesheet" href="styles.css?v=37" />
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -700,8 +700,30 @@
             <h3>가입 회원 <span class="count" id="memberCount"></span></h3>
             <button class="btn btn-ghost btn-sm" type="button" id="refreshMembersBtn">새로고침</button>
           </div>
+          <div class="member-filter" id="memberFilter" hidden>
+            <div class="member-filter-row">
+              <span class="member-filter-label" id="memberStatusLabel">수강권 상태</span>
+              <div class="member-filter-chips" id="memberStatusFilter" role="group" aria-labelledby="memberStatusLabel">
+                <button class="chip is-active" type="button" aria-pressed="true" data-member-status="all">전체 <span class="chip-n">0</span></button>
+                <button class="chip" type="button" aria-pressed="false" data-member-status="active">활성 <span class="chip-n">0</span></button>
+                <button class="chip" type="button" aria-pressed="false" data-member-status="inactive">비활성 <span class="chip-n">0</span></button>
+              </div>
+            </div>
+            <div class="member-filter-row">
+              <span class="member-filter-label" id="memberProgramLabel">훈련 분류</span>
+              <div class="member-filter-chips" id="memberProgramFilter" role="group" aria-labelledby="memberProgramLabel">
+                <button class="chip is-active" type="button" aria-pressed="true" data-member-program="all">전체 <span class="chip-n">0</span></button>
+                <button class="chip" type="button" aria-pressed="false" data-member-program="60">60분 <span class="chip-n">0</span></button>
+                <button class="chip" type="button" aria-pressed="false" data-member-program="120">120분 <span class="chip-n">0</span></button>
+                <button class="chip" type="button" aria-pressed="false" data-member-program="yoga">요가 <span class="chip-n">0</span></button>
+                <button class="chip" type="button" aria-pressed="false" data-member-program="private">1:1 <span class="chip-n">0</span></button>
+                <button class="chip" type="button" aria-pressed="false" data-member-program="free">자율 <span class="chip-n">0</span></button>
+              </div>
+            </div>
+          </div>
           <div class="member-list" id="memberList"></div>
           <p class="empty" id="memberEmpty" hidden>아직 가입한 회원이 없습니다.</p>
+          <p class="empty" id="memberFilterEmpty" hidden>조건에 맞는 회원이 없습니다.</p>
         </div>
 
         <!-- 영상 -->
@@ -970,6 +992,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
 <script src="config.js?v=21"></script>
-<script src="app.js?v=38"></script>
+<script src="app.js?v=39"></script>
 </body>
 </html>
