@@ -2784,7 +2784,9 @@ begin
        jsonb_build_object('reservation_id', new.id,
                           'slot_date', new.slot_date,
                           'start_hour', new.start_hour,
+                          'start_minute', new.start_minute,
                           'duration_hours', new.duration_hours,
+                          'duration_minutes', new.duration_minutes,
                           'program_type', new.program_type,
                           'status', new.status,
                           'before', old.status));
