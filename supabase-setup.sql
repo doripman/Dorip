@@ -271,7 +271,12 @@ create table if not exists public.reservations (
   pass_id         uuid references public.passes (id) on delete set null,
   slot_date       date not null,
   start_hour      smallint not null check (start_hour between 0 and 23),
-  duration_hours  smallint not null default 1 check (duration_hours between 1 and 2),
+  -- 1:1 수업은 30분 단위로 시작합니다 (예: 10:30). 일반 수업은 항상 0분.
+  start_minute    smallint not null default 0 check (start_minute between 0 and 59),
+  duration_hours  smallint not null default 1 check (duration_hours between 1 and 3),
+  -- 실제 수업 길이(분). 1:1 수업은 60·90·120분. duration_hours 는 이 값에서 자동으로
+  -- 채워지는 '몇 시 칸까지 차지하는지'(올림) 값입니다 — 시간표 한 칸(1시간) 마감 계산에 씁니다.
+  duration_minutes smallint,
   slot_kind       text not null references public.slot_kinds (kind),
   program_type    text not null references public.program_settings (program_type),
   status          text not null default 'booked'
@@ -286,9 +291,63 @@ create table if not exists public.reservations (
 
 -- 이미 만들어 둔 DB에도 칸을 더합니다 (여러 번 실행해도 안전)
 alter table public.reservations add column if not exists member_hidden_at timestamptz;
+alter table public.reservations add column if not exists start_minute smallint not null default 0;
+alter table public.reservations add column if not exists duration_minutes smallint;
+
+-- 예전 행은 duration_hours 로 길이(분)를 채웁니다.
+update public.reservations
+   set duration_minutes = duration_hours * 60
+ where duration_minutes is null;
+
+alter table public.reservations alter column duration_minutes set default 60;
+alter table public.reservations alter column duration_minutes set not null;
+
+alter table public.reservations drop constraint if exists reservations_duration_hours_check;
+alter table public.reservations add constraint reservations_duration_hours_check
+  check (duration_hours between 1 and 3);
+alter table public.reservations drop constraint if exists reservations_duration_minutes_check;
+alter table public.reservations add constraint reservations_duration_minutes_check
+  check (duration_minutes between 30 and 1440 and duration_minutes % 30 = 0);
+alter table public.reservations drop constraint if exists reservations_start_minute_check;
+alter table public.reservations add constraint reservations_start_minute_check
+  check (start_minute between 0 and 59);
+-- 분 단위 시작은 1:1 수업만 (일반 시간표는 정시)
+alter table public.reservations drop constraint if exists reservations_private_minute_check;
+alter table public.reservations add constraint reservations_private_minute_check
+  check (slot_kind = 'private' or start_minute = 0);
+
+-- duration_hours 는 duration_minutes·start_minute 에서 자동으로 다시 계산합니다.
+--   (10:30 + 90분 → 10·11 두 시간 칸을 차지하므로 duration_hours = 2)
+create or replace function public.reservations_sync_span()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.start_minute is null then
+    new.start_minute := 0;
+  end if;
+  if new.duration_minutes is null
+     or (tg_op = 'UPDATE'
+         and new.duration_hours is distinct from old.duration_hours
+         and new.duration_minutes is not distinct from old.duration_minutes) then
+    new.duration_minutes := coalesce(new.duration_hours, 1) * 60;
+  end if;
+  new.duration_hours := ceil((new.start_minute + new.duration_minutes)::numeric / 60)::smallint;
+  return new;
+end;
+$$;
+
+drop trigger if exists reservations_sync_span on public.reservations;
+create trigger reservations_sync_span
+  before insert or update of start_hour, start_minute, duration_hours, duration_minutes
+  on public.reservations
+  for each row execute function public.reservations_sync_span();
 
 comment on table  public.reservations is '수업 예약. 인원수 계산은 booked·attended·noshow 만 셉니다.';
 comment on column public.reservations.member_hidden_at is '회원이 자기 화면에서 지운 시각. null 이면 그대로 보입니다. 행 자체는 지우지 않습니다.';
+comment on column public.reservations.start_minute is '시작 분(0·30). 1:1 수업만 30분 단위를 씁니다. 일반 시간표는 0.';
+comment on column public.reservations.duration_minutes is '실제 수업 길이(분). 예) 90. 30분 단위.';
+comment on column public.reservations.duration_hours is 'start_minute + duration_minutes 를 60으로 올림한 시간 칸 수. 트리거가 자동으로 채웁니다.';
 comment on column public.reservations.pass_id is '사용한 수강권. 관리자가 본인 명의로 수강권 없이 잡은 예약은 null.';
 comment on column public.reservations.status is 'booked 예약됨 | attended 출석 | noshow 노쇼(차감) | canceled 취소됨';
 
@@ -388,6 +447,35 @@ as $$
   select (p_date + make_interval(hours => p_hour)) at time zone 'Asia/Seoul';
 $$;
 
+-- 예약 시각(분 단위) → timestamptz  (1:1 수업의 10:30 같은 시작)
+create or replace function public.slot_start_at_min(p_date date, p_hour integer, p_minute integer)
+returns timestamptz
+language sql
+immutable
+as $$
+  select (p_date + make_interval(hours => coalesce(p_hour, 0), mins => coalesce(p_minute, 0)))
+         at time zone 'Asia/Seoul';
+$$;
+
+-- 예약 구간의 '하루 중 몇 분' 시작·끝 — 분 단위 겹침 계산에 씁니다.
+--   10:30 + 90분 → start 630, end 720 (12:00)
+create or replace function public.res_start_min(p_start_hour integer, p_start_minute integer)
+returns integer
+language sql
+immutable
+as $$
+  select coalesce(p_start_hour, 0) * 60 + coalesce(p_start_minute, 0);
+$$;
+
+create or replace function public.res_end_min(p_start_hour integer, p_start_minute integer, p_duration_minutes integer)
+returns integer
+language sql
+immutable
+as $$
+  select coalesce(p_start_hour, 0) * 60 + coalesce(p_start_minute, 0)
+         + coalesce(p_duration_minutes, 60);
+$$;
+
 -- 한 시간 칸의 현재 인원 (booked·attended·noshow)
 create or replace function public.slot_load(p_date date, p_hour integer, p_kind text)
 returns integer
@@ -405,8 +493,10 @@ as $$
      and p_hour < r.start_hour + r.duration_hours;
 $$;
 
--- 그 시간에 1:1 수업(private) 예약이 잡려 있는지 (booked·attended·noshow)
+-- 그 시간(정시 한 칸)에 1:1 수업(private) 예약이 걸려 있는지 (booked·attended·noshow)
 --   1:1 수업은 훈련소를 혼자 쓰므로, 그 시간은 다른 프로그램으로 예약할 수 없습니다.
+--   판정: 1:1 구간 [start, end) 이 정시 칸 [H*60, (H+1)*60) 과 1분이라도 겹치면 마감.
+--     예) 10:30~12:00 → 10시·11시 칸이 마감, 9시·12시는 열림.
 create or replace function public.private_taken(p_date date, p_hour integer)
 returns boolean
 language sql
@@ -420,8 +510,8 @@ as $$
      where r.slot_date = p_date
        and r.slot_kind = 'private'
        and r.status in ('booked', 'attended', 'noshow')
-       and p_hour >= r.start_hour
-       and p_hour < r.start_hour + r.duration_hours
+       and coalesce(p_hour, 0) * 60 < public.res_end_min(r.start_hour, r.start_minute, r.duration_minutes)
+       and (coalesce(p_hour, 0) + 1) * 60 > public.res_start_min(r.start_hour, r.start_minute)
   );
 $$;
 
@@ -665,12 +755,14 @@ begin
                    'slot_date', r.slot_date,
                    'weekday', extract(dow from r.slot_date)::integer,
                    'start_hour', r.start_hour,
+                   'start_minute', r.start_minute,
                    'duration_hours', r.duration_hours,
+                   'duration_minutes', r.duration_minutes,
                    'program_type', r.program_type,
                    'label', ps.label_ko,
                    'kind', r.slot_kind,
                    'status', r.status,
-                   'start_at', public.slot_start_at(r.slot_date, r.start_hour),
+                   'start_at', public.slot_start_at_min(r.slot_date, r.start_hour, r.start_minute),
                    'pass_id', r.pass_id,
                    'pass_total', pa.total_sessions,
                    'pass_remaining', public.pass_remaining(r.pass_id),
@@ -695,8 +787,8 @@ begin
                    -- 관리자 본인 예약은 2시간 전 제한 없이 취소할 수 있습니다.
                    'can_cancel', (r.status = 'booked'
                                   and (public.is_admin()
-                                       or public.slot_start_at(r.slot_date, r.start_hour) - interval '2 hours' > now())),
-                   'cancel_deadline', public.slot_start_at(r.slot_date, r.start_hour) - interval '2 hours'
+                                       or public.slot_start_at_min(r.slot_date, r.start_hour, r.start_minute) - interval '2 hours' > now())),
+                   'cancel_deadline', public.slot_start_at_min(r.slot_date, r.start_hour, r.start_minute) - interval '2 hours'
                  ) as obj,
                  r.slot_date,
                  r.start_hour,
@@ -793,8 +885,8 @@ begin
                     where r.user_id = v_uid
                       and r.slot_date = d.dt
                       and r.status in ('booked', 'attended', 'noshow')
-                      and s.start_hour >= r.start_hour
-                      and s.start_hour < r.start_hour + r.duration_hours
+                      and public.res_start_min(r.start_hour, r.start_minute) < (s.start_hour + 1) * 60
+                      and s.start_hour * 60 < public.res_end_min(r.start_hour, r.start_minute, r.duration_minutes)
                     limit 1
                  ),
                'my_id', (
@@ -803,8 +895,8 @@ begin
                     where r.user_id = v_uid
                       and r.slot_date = d.dt
                       and r.status in ('booked', 'attended', 'noshow')
-                      and s.start_hour >= r.start_hour
-                      and s.start_hour < r.start_hour + r.duration_hours
+                      and public.res_start_min(r.start_hour, r.start_minute) < (s.start_hour + 1) * 60
+                      and s.start_hour * 60 < public.res_end_min(r.start_hour, r.start_minute, r.duration_minutes)
                     limit 1
                  )
              ) order by d.dt, s.start_hour)
@@ -1121,7 +1213,7 @@ begin
     return jsonb_build_object('ok', false, 'code', 'state', 'message', '이미 처리된 예약입니다.');
   end if;
 
-  v_start := public.slot_start_at(v_row.slot_date, v_row.start_hour);
+  v_start := public.slot_start_at_min(v_row.slot_date, v_row.start_hour, v_row.start_minute);
   -- 관리자 본인 예약은 2시간 전 제한 없이 취소할 수 있습니다.
   if not (v_row.user_id = v_actor and public.is_admin())
      and v_start - interval '2 hours' <= now() then
@@ -1176,12 +1268,15 @@ begin
        where b.block_date = p_date and b.hour is null
     ),
     'slots', coalesce((
-      select jsonb_agg(t.slot_json order by t.start_hour, t.slot_kind)
+      select jsonb_agg(t.slot_json order by t.start_hour, t.start_minute, t.slot_kind)
         from (
           select b.start_hour,
+                 b.start_minute,
                  b.slot_kind,
                  jsonb_build_object(
                    'start_hour', b.start_hour,
+                   -- 1:1 수업은 10:30처럼 분 단위 시작이 있을 수 있습니다 (첫 시간 칸에만)
+                   'start_minute', b.start_minute,
                    'slot_kind', b.slot_kind,
                    'label', k.label_ko,
                    'capacity', k.capacity,
@@ -1213,8 +1308,10 @@ begin
                               'program_type', r.program_type,
                               'label', ps.label_ko,
                               'duration_hours', r.duration_hours,
+                              'duration_minutes', r.duration_minutes,
                               'status', r.status,
                               'start_hour', r.start_hour,
+                              'start_minute', r.start_minute,
                               -- 회차 = 수기로 차감한 초기 회차 + 이 예약까지 남아 있는 예약 수
                               --   (get_my_overview 와 같은 식)
                               'session_index', case when r.pass_id is null then null else
@@ -1231,7 +1328,7 @@ begin
                               'pass_total', pa.total_sessions,
                               'pass_remaining', public.pass_remaining(r.pass_id),
                               'pass_expires_on', pa.expires_on
-                            ) order by r.start_hour, r.created_at)
+                            ) order by r.start_hour, r.start_minute, r.created_at)
                        from public.reservations r
                        join public.profiles p on p.id = r.user_id
                        left join public.passes pa on pa.id = r.pass_id
@@ -1239,23 +1336,28 @@ begin
                       where r.slot_date = p_date
                         and r.slot_kind = b.slot_kind
                         and r.status in ('booked', 'attended', 'noshow')
-                        and b.start_hour >= r.start_hour
-                        and b.start_hour < r.start_hour + r.duration_hours
+                        and b.start_hour * 60 < public.res_end_min(r.start_hour, r.start_minute, r.duration_minutes)
+                        and (b.start_hour + 1) * 60 > public.res_start_min(r.start_hour, r.start_minute)
                      ), '[]'::jsonb)
                  ) as slot_json
             from (
               -- 고정 시간표 칸
-              select s.start_hour, s.slot_kind
+              select s.start_hour, 0::smallint as start_minute, s.slot_kind
                 from public.schedule_slots s
                where v_version is not null
                  and s.version_id = v_version
                  and s.weekday = v_weekday
               union
               -- 1:1 수업 칸 — 고정 시간표에 없는 시간도, 이미 다른 칸이 있는 시간도 따로 보여 줍니다.
-              select g.hour::smallint, 'private'::text
+              --  10:30~12:00 수업이면 10시 칸(10:30)·11시 칸(계속) 두 줄입니다.
+              select g.hour::smallint,
+                     case when g.hour = public.res_start_min(r.start_hour, r.start_minute) / 60
+                          then r.start_minute else 0 end::smallint,
+                     'private'::text
                 from public.reservations r
                 cross join lateral generate_series(
-                  r.start_hour, r.start_hour + r.duration_hours - 1) as g(hour)
+                  public.res_start_min(r.start_hour, r.start_minute) / 60,
+                  (public.res_end_min(r.start_hour, r.start_minute, r.duration_minutes) - 1) / 60) as g(hour)
                where r.slot_date = p_date
                  and r.slot_kind = 'private'
                  and r.status in ('booked', 'attended', 'noshow')
@@ -1386,22 +1488,33 @@ begin
 end;
 $$;
 
--- 11-3-1) 1:1 수업 예약 (관리자) — 2026-12-09 추가 -------------------------------
---    1:1 수업은 고정 시간표 칸이 없으므로, 관리자가 날짜·시작 시간·길이를 정해 넣습니다.
---      · 길이: 1시간 또는 2시간 (90분 수업은 2시간으로 넣어 두 칸을 모두 막습니다)
+-- 11-3-1) 1:1 수업 예약 (관리자) — 2026-12-09 추가 · 2026-12-10 30분 단위·90분 지원 --
+--    1:1 수업은 고정 시간표 칸이 없으므로, 관리자가 날짜·시작 시각·길이를 정해 넣습니다.
+--      · 시작 시각: 30분 단위(09:00·09:30·...·22:30) — p_start_hour + p_start_minute
+--      · 길이: 60·90·120분 (30분 단위). 지정하지 않으면 90분
 --      · 회원에게 쓸 수 있는 1:1 수업 수강권이 있으면 만료가 가까운 것부터 자동으로 한 회차 사용
 --      · 1:1 수업 수강권이 없으면 수강권 없이(단건) 등록 — pass_id null,
 --        회원의 '내 예약' 화면에도 '수강권 없이 예약'으로 나옵니다
---      · 같은 시간에 다른 예약(어떤 프로그램이든)이 있으면 넣지 않습니다
+--      · 같은 시간에 다른 예약(어떤 프로그램이든)이 1분이라도 겹치면 넣지 않습니다
 --        (훈련소를 혼자 쓰는 수업이라 겹쳐 잡지 않습니다)
---      · 이 시간은 다른 회원 화면에서 '마감'으로 보이고 book_slot 에서도 거절됩니다
+--      · 이 수업 구간과 1분이라도 겹치는 정시 칸은 다른 회원 화면에서 '마감'으로 보이고
+--        book_slot 에서도 거절됩니다 (예: 10:30~12:00 → 10·11시 마감, 9·12시는 열림)
 --      · 예약 알림·구글 캘린더·활동 로그는 기존 예약과 같은 트리거가 처리합니다
+--        (캘린더 일정·알림의 시작·끝도 분 단위 그대로 나갑니다)
+--
+--   예전 앱(시작 시간·길이를 시간 단위로 보내는 버전)도 그대로 동작하도록
+--   p_duration_hours 를 계속 받습니다 (p_duration_minutes 가 없으면 시간×60분).
+--   새 시그니처로 바꾸면서 예전 5-인자 함수는 지웁니다.
+drop function if exists public.admin_book_private(uuid, date, integer, integer, uuid);
+
 create or replace function public.admin_book_private(
-  p_user_id        uuid,
-  p_date           date,
-  p_start_hour     integer,
-  p_duration_hours integer default 1,
-  p_pass_id        uuid    default null
+  p_user_id          uuid,
+  p_date             date,
+  p_start_hour       integer,
+  p_duration_hours   integer default null,
+  p_pass_id          uuid    default null,
+  p_start_minute     integer default 0,
+  p_duration_minutes integer default null
 )
 returns jsonb
 language plpgsql
@@ -1409,16 +1522,20 @@ security definer
 set search_path = public
 as $$
 declare
-  v_actor    uuid := auth.uid();
-  v_duration integer := coalesce(p_duration_hours, 1);
-  v_start_at timestamptz;
-  v_pass     public.passes%rowtype;
-  v_pass_id  uuid;
-  v_overlap  uuid;
-  v_booked   integer := 0;
-  v_id       uuid;
-  v_hour     integer;
-  v_name     text;
+  v_actor     uuid := auth.uid();
+  v_minute    integer := coalesce(p_start_minute, 0);
+  v_duration  integer;          -- 분
+  v_start_min integer;
+  v_end_min   integer;
+  v_hour      integer;
+  v_start_at  timestamptz;
+  v_pass      public.passes%rowtype;
+  v_pass_id   uuid;
+  v_overlap   uuid;
+  v_booked    integer := 0;
+  v_id        uuid;
+  v_name      text;
+  v_when      text;
 begin
   if not public.is_admin() then
     return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', '관리자만 할 수 있습니다.');
@@ -1443,26 +1560,41 @@ begin
     return jsonb_build_object('ok', false, 'code', 'time', 'message', '시작 시간이 올바르지 않습니다.');
   end if;
 
-  if v_duration not in (1, 2) then
-    return jsonb_build_object('ok', false, 'code', 'duration', 'message', '1:1 수업 길이는 1시간 또는 2시간입니다.');
+  -- 시작은 30분 단위만
+  if v_minute not in (0, 30) then
+    return jsonb_build_object('ok', false, 'code', 'time', 'message', '시작 시각은 30분 단위로 골라 주세요. (예: 10:00, 10:30)');
   end if;
 
-  if p_start_hour + v_duration > 24 then
-    return jsonb_build_object('ok', false, 'code', 'time', 'message', '그 시간에 시작하면 자정을 넘깁니다. 다른 시간을 골라 주세요.');
+  -- 길이: 지정한 분이 있으면 그 값, 없으면 시간×60, 둘 다 없으면 90분
+  v_duration := coalesce(p_duration_minutes,
+                         case when p_duration_hours is null then 90 else p_duration_hours * 60 end);
+
+  if v_duration is null or v_duration not in (60, 90, 120) then
+    return jsonb_build_object('ok', false, 'code', 'duration', 'message', '1:1 수업 길이는 60·90·120분 중에서 골라 주세요.');
   end if;
 
-  v_start_at := public.slot_start_at(p_date, p_start_hour);
+  v_start_min := p_start_hour * 60 + v_minute;
+  v_end_min   := v_start_min + v_duration;
+
+  if v_end_min > 24 * 60 then
+    return jsonb_build_object('ok', false, 'code', 'time', 'message', '그 시각에 시작하면 자정을 넘깁니다. 다른 시간을 골라 주세요.');
+  end if;
+
+  v_when := lpad((v_start_min / 60)::text, 2, '0') || ':' || lpad((v_start_min % 60)::text, 2, '0')
+            || '~' || lpad((v_end_min / 60)::text, 2, '0') || ':' || lpad((v_end_min % 60)::text, 2, '0');
+
+  v_start_at := public.slot_start_at_min(p_date, p_start_hour, v_minute);
   if v_start_at <= now() then
     return jsonb_build_object('ok', false, 'code', 'past', 'message', '이미 지난 시간입니다.');
   end if;
 
-  -- 같은 시간에 다른 예약(60·120·요가·자율·1:1)이 있으면 넣지 않습니다.
+  -- 같은 시간에 다른 예약(60·120·요가·자율·1:1)이 1분이라도 겹치면 넣지 않습니다.
   select r.id into v_overlap
     from public.reservations r
    where r.slot_date = p_date
      and r.status in ('booked', 'attended', 'noshow')
-     and r.start_hour < p_start_hour + v_duration
-     and p_start_hour < r.start_hour + r.duration_hours
+     and public.res_start_min(r.start_hour, r.start_minute) < v_end_min
+     and v_start_min < public.res_end_min(r.start_hour, r.start_minute, r.duration_minutes)
    limit 1;
 
   if v_overlap is not null then
@@ -1518,16 +1650,19 @@ begin
     v_pass_id := v_pass.id;
   end if;
 
-  -- 같은 시간에 두 건이 동시에 들어오지 않게 시간 단위로 잠급니다.
-  for v_hour in p_start_hour .. (p_start_hour + v_duration - 1) loop
+  -- 같은 시간에 두 건이 동시에 들어오지 않게, 차지하는 시간 칸마다 잠급니다.
+  for v_hour in (v_start_min / 60) .. ((v_end_min - 1) / 60) loop
     perform pg_advisory_xact_lock(
       hashtextextended('dorip-slot:' || p_date::text || ':' || v_hour::text, 0));
   end loop;
 
   insert into public.reservations
-    (user_id, pass_id, slot_date, start_hour, duration_hours, slot_kind, program_type, status, created_by)
+    (user_id, pass_id, slot_date, start_hour, start_minute, duration_hours, duration_minutes,
+     slot_kind, program_type, status, created_by)
   values
-    (p_user_id, v_pass_id, p_date, p_start_hour::smallint, v_duration, 'private', 'private', 'booked', v_actor)
+    (p_user_id, v_pass_id, p_date, p_start_hour::smallint, v_minute::smallint,
+     ceil(v_duration / 60.0)::smallint, v_duration::smallint,
+     'private', 'private', 'booked', v_actor)
   returning id into v_id;
 
   v_name := coalesce(public.activity_member_name(p_user_id), '회원');
@@ -1537,19 +1672,23 @@ begin
     'id', v_id,
     'pass_id', v_pass_id,
     'with_pass', (v_pass_id is not null),
+    'start_hour', p_start_hour,
+    'start_minute', v_minute,
+    'duration_minutes', v_duration,
+    'time_label', v_when,
     'used_sessions', case when v_pass_id is null then null else v_pass.used_sessions + v_booked + 1 end,
     'total_sessions', case when v_pass_id is null then null else v_pass.total_sessions end,
     'message', case
-      when v_pass_id is null then format('%s님 1:1 수업을 수강권 없이 넣었습니다.', v_name)
-      else format('%s님 1:1 수업을 넣었습니다. (%s/%s회)', v_name,
+      when v_pass_id is null then format('%s님 1:1 수업을 넣었습니다. (%s · 수강권 없이)', v_name, v_when)
+      else format('%s님 1:1 수업을 넣었습니다. (%s · %s/%s회)', v_name, v_when,
                   v_pass.used_sessions + v_booked + 1, v_pass.total_sessions)
     end
   );
 end;
 $$;
 
-comment on function public.admin_book_private(uuid, date, integer, integer, uuid) is
-  '관리자 1:1 수업 예약. 고정 시간표 없이 날짜·시작 시간·길이(1·2시간)를 정해 넣고, 회원의 1:1 수업 수강권이 있으면 한 회차를 자동 사용합니다. 수강권이 없으면 pass_id null 로 등록합니다.';
+comment on function public.admin_book_private(uuid, date, integer, integer, uuid, integer, integer) is
+  '관리자 1:1 수업 예약. 날짜·시작 시각(30분 단위)·길이(60·90·120분, 기본 90분)를 정해 넣고, 회원의 1:1 수업 수강권이 있으면 한 회차를 자동 사용합니다. 수강권이 없으면 pass_id null 로 등록합니다.';
 
 -- 11-4) 차단해 둔 날·시간 목록 -------------------------------------------------
 --    오늘(p_from) 이후로 차단해 둔 슬롯을 날짜·시간 순으로 돌려줍니다.
@@ -1783,6 +1922,9 @@ grant select, insert, update, delete on public.blocked_slots to authenticated;
 -- (security definer 함수 안에서 부르는 것은 함수 소유자 권한이라 그대로 동작합니다)
 revoke all on function public.kst_today() from public, anon, authenticated;
 revoke all on function public.slot_start_at(date, integer) from public, anon, authenticated;
+revoke all on function public.slot_start_at_min(date, integer, integer) from public, anon, authenticated;
+revoke all on function public.res_start_min(integer, integer) from public, anon, authenticated;
+revoke all on function public.res_end_min(integer, integer, integer) from public, anon, authenticated;
 revoke all on function public.schedule_version_for(date) from public, anon, authenticated;
 revoke all on function public.slot_load(date, integer, text) from public, anon, authenticated;
 revoke all on function public.private_taken(date, integer) from public, anon, authenticated;
@@ -1793,6 +1935,7 @@ revoke all on function public.handle_new_user() from public, anon, authenticated
 revoke all on function public.guard_profile_privileges() from public, anon, authenticated;
 revoke all on function public.sync_pass_usage() from public, anon, authenticated;
 revoke all on function public.touch_updated_at() from public, anon, authenticated;
+revoke all on function public.reservations_sync_span() from public, anon, authenticated;
 
 -- 회원용·관리자용 함수도 로그인한 회원만 부를 수 있습니다.
 revoke all on function public.get_my_overview() from public, anon;
@@ -1802,7 +1945,7 @@ revoke all on function public.cancel_my_reservation(uuid) from public, anon;
 revoke all on function public.admin_day_schedule(date) from public, anon;
 revoke all on function public.admin_set_reservation_status(uuid, text) from public, anon;
 revoke all on function public.admin_save_pass(uuid, uuid, text, integer, integer, date, date, boolean, text) from public, anon;
-revoke all on function public.admin_book_private(uuid, date, integer, integer, uuid) from public, anon;
+revoke all on function public.admin_book_private(uuid, date, integer, integer, uuid, integer, integer) from public, anon;
 revoke all on function public.admin_list_blocked_slots(date) from public, anon;
 revoke all on function public.admin_set_block_slot(date, integer, boolean, text) from public, anon;
 
@@ -1815,7 +1958,7 @@ grant execute on function public.cancel_my_reservation(uuid) to authenticated;
 grant execute on function public.admin_day_schedule(date) to authenticated;
 grant execute on function public.admin_set_reservation_status(uuid, text) to authenticated;
 grant execute on function public.admin_save_pass(uuid, uuid, text, integer, integer, date, date, boolean, text) to authenticated;
-grant execute on function public.admin_book_private(uuid, date, integer, integer, uuid) to authenticated;
+grant execute on function public.admin_book_private(uuid, date, integer, integer, uuid, integer, integer) to authenticated;
 grant execute on function public.admin_list_blocked_slots(date) to authenticated;
 grant execute on function public.admin_set_block_slot(date, integer, boolean, text) to authenticated;
 
@@ -1986,7 +2129,9 @@ begin
     'name',           coalesce(v_name, '회원'),
     'slot_date',      v_row.slot_date,
     'start_hour',     v_row.start_hour,
+    'start_minute',   v_row.start_minute,
     'duration_hours', v_row.duration_hours,
+    'duration_minutes', v_row.duration_minutes,
     'program',        coalesce(v_program, '수업'),
     -- 차량번호 — 있을 때만 관리자 알림 본문에 참고로 함께 보입니다 (없으면 null)
     'car_number',     v_car
@@ -2128,9 +2273,12 @@ begin
 
   return jsonb_build_object(
     'title',       v_title,
-    'start',       to_char(p_res.slot_date + make_interval(hours => p_res.start_hour),
+    -- 시작·끝을 분 단위 그대로 넣습니다 (1:1 10:30~12:00 → 10:30:00~12:00:00)
+    'start',       to_char(p_res.slot_date + make_interval(hours => p_res.start_hour,
+                                                          mins  => p_res.start_minute),
                            'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00',
-    'end',         to_char(p_res.slot_date + make_interval(hours => p_res.start_hour + p_res.duration_hours),
+    'end',         to_char(p_res.slot_date + make_interval(hours => p_res.start_hour,
+                                                          mins  => p_res.start_minute + p_res.duration_minutes),
                            'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00',
     'description', v_desc,
     'car_number',  v_car
@@ -2442,7 +2590,18 @@ as $$
          );
 $$;
 
+-- 분 단위 시작이 있는 수업(1:1)용 — '12/15(월) 10:30'
+create or replace function public.activity_slot_when(p_date date, p_hour integer, p_minute integer)
+returns text
+language sql
+immutable
+as $$
+  select to_char(p_date, 'MM/DD')
+         || '(' || (array['일', '월', '화', '수', '목', '금', '토'])[extract(dow from p_date)::integer + 1] || ') '
+         || lpad(coalesce(p_hour, 0)::text, 2, '0') || ':' || lpad(coalesce(p_minute, 0)::text, 2, '0');
+$$;
 revoke all on function public.activity_slot_when(date, integer)   from public, anon, authenticated;
+revoke all on function public.activity_slot_when(date, integer, integer) from public, anon, authenticated;
 revoke all on function public.activity_block_when(date, integer)  from public, anon, authenticated;
 revoke all on function public.activity_program_label(text)        from public, anon, authenticated;
 revoke all on function public.activity_member_name(uuid)          from public, anon, authenticated;
@@ -2531,7 +2690,7 @@ begin
   -- 기록이 실패해도 예약·취소 자체는 그대로 저장되게 합니다.
   begin
     v_target_name := coalesce(public.activity_member_name(new.user_id), '회원');
-    v_when        := public.activity_slot_when(new.slot_date, new.start_hour);
+    v_when        := public.activity_slot_when(new.slot_date, new.start_hour, new.start_minute);
     v_program     := public.activity_program_label(new.program_type);
 
     if tg_op = 'INSERT' then
@@ -2559,7 +2718,9 @@ begin
          jsonb_build_object('reservation_id', new.id,
                             'slot_date', new.slot_date,
                             'start_hour', new.start_hour,
+                            'start_minute', new.start_minute,
                             'duration_hours', new.duration_hours,
+                            'duration_minutes', new.duration_minutes,
                             'program_type', new.program_type,
                             'status', new.status));
       return null;
@@ -3513,6 +3674,12 @@ begin
            case
              when m.metadata->>'slot_date' is not null
                   and m.metadata->>'start_hour' ~ '^[0-9]{1,2}$'
+                  and coalesce(m.metadata->>'start_minute', '') ~ '^[0-9]{1,2}$'
+               then public.activity_slot_when((m.metadata->>'slot_date')::date,
+                                              (m.metadata->>'start_hour')::integer,
+                                              (m.metadata->>'start_minute')::integer)
+             when m.metadata->>'slot_date' is not null
+                  and m.metadata->>'start_hour' ~ '^[0-9]{1,2}$'
                then public.activity_slot_when((m.metadata->>'slot_date')::date,
                                               (m.metadata->>'start_hour')::integer)
              else to_char(m.created_at at time zone 'Asia/Seoul', 'MM/DD')
@@ -3551,6 +3718,8 @@ begin
                  'slot_date',    p.metadata->>'slot_date',
                  'start_hour',   case when p.metadata->>'start_hour' ~ '^[0-9]{1,2}$'
                                       then (p.metadata->>'start_hour')::integer end,
+                 'start_minute', case when p.metadata->>'start_minute' ~ '^[0-9]{1,2}$'
+                                      then (p.metadata->>'start_minute')::integer end,
                  'program_type', p.metadata->>'program_type',
                  'status',       p.metadata->>'status'
                )

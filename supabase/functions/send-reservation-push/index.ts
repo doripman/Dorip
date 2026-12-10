@@ -4,7 +4,7 @@
    호출 경로 두 가지
      1) DB 트리거 (pg_net)  : 헤더 x-dorip-secret 이 맞아야 통과
         본문 { event: 'booked'|'canceled', name, slot_date, start_hour,
-               duration_hours, program, car_number }
+               start_minute, duration_hours, duration_minutes, program, car_number }
              { event: 'signup', name, email }   ← 회원이 회원가입을 신청했을 때
         · car_number 는 회원이 적어 둔 경우에만 본문 뒤에 ' · 차량 12가 3456' 로 붙습니다 (2026-12-09)
      2) 관리자 앱의 '테스트 알림' 버튼 : 로그인한 관리자의 JWT 로 호출
@@ -241,8 +241,9 @@ function kstParts(slotDate: string, hour: number) {
   return { dateLabel: `${m}월 ${d}일`, weekday: WEEKDAY_KO[wd] || '' };
 }
 
-function hhmm(hour: number) {
-  return `${String(hour).padStart(2, '0')}:00`;
+function hhmmMin(totalMinutes: number) {
+  const t = Math.max(0, Math.round(Number(totalMinutes) || 0));
+  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
 
 function eventPayload(body: Record<string, unknown>) {
@@ -264,13 +265,15 @@ function eventPayload(body: Record<string, unknown>) {
 
   const program = String(body.program || '수업');
   const startHour = Number(body.start_hour);
-  const duration = Number(body.duration_hours) || 1;
+  const startMinute = Number(body.start_minute) || 0;
+  // 길이는 분(duration_minutes)을 우선 보고, 없으면 시간(duration_hours)으로 셉니다.
+  const durationMin = Number(body.duration_minutes) || (Number(body.duration_hours) || 1) * 60;
   // 차량번호 — 회원이 적어 둔 경우에만 본문 뒤에 참고로 붙입니다.
   const carNumber = String(body.car_number || '').trim();
   const { dateLabel, weekday } = kstParts(String(body.slot_date || ''), startHour);
-  const timeLabel = duration > 1
-    ? `${hhmm(startHour)}–${hhmm(startHour + duration)}`
-    : `${hhmm(startHour)}–${hhmm(startHour + 1)}`;
+  // 1:1 수업은 10:30~12:00처럼 분 단위로 정확히 적습니다.
+  const startTotal = startHour * 60 + startMinute;
+  const timeLabel = `${hhmmMin(startTotal)}–${hhmmMin(startTotal + durationMin)}`;
   const when = `${dateLabel}${weekday ? ` (${weekday})` : ''} ${timeLabel}`;
   const canceled = event === 'canceled';
 

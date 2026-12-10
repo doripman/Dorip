@@ -220,6 +220,22 @@
   function rangeLabel(startHour, duration) {
     return hh(startHour) + ' – ' + hh(startHour + (duration || 1));
   }
+  /* 분 단위 시각 표시 — 1:1 수업(10:30)용 */
+  function mmText(totalMinutes) {
+    const t = Math.max(0, Math.round(Number(totalMinutes) || 0));
+    return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+  }
+  function resStartMin(r) {
+    return (Number(r.start_hour) || 0) * 60 + (Number(r.start_minute) || 0);
+  }
+  function resDurationMin(r) {
+    return Number(r.duration_minutes) || (Number(r.duration_hours) || 1) * 60;
+  }
+  /* 예약 하나의 구간 — 일반 수업은 '10:00 – 11:00', 1:1은 '10:30 – 12:00' */
+  function resRange(r) {
+    const s = resStartMin(r);
+    return mmText(s) + ' – ' + mmText(s + resDurationMin(r));
+  }
   function dday(iso, today) {
     if (!iso || !today) return '';
     const a = parseIso(iso), b = parseIso(today);
@@ -1169,7 +1185,7 @@
     return '<div class="bk-card">' +
       '<div class="bk-date"><b>' + fmtDot(r.slot_date) + '</b><span>' + WEEKDAYS[r.weekday] + '</span></div>' +
       '<div class="bk-main">' +
-        '<span class="bk-title">' + escapeHtml(r.label) + ' · ' + rangeLabel(r.start_hour, r.duration_hours) + '</span>' +
+        '<span class="bk-title">' + escapeHtml(r.label) + ' · ' + resRange(r) + '</span>' +
         '<span class="bk-sub">' + escapeHtml(sessionText) + '</span>' +
       '</div>' +
       '<div class="bk-actions">' + action + '</div>' +
@@ -1263,7 +1279,7 @@
     const r = ((state.overview && state.overview.reservations) || []).find((x) => String(x.id) === String(id));
     if (!r) return;
     state.pendingCancel = id;
-    $('#cancelSheetTitle').textContent = fmtLong(r.slot_date) + ' ' + rangeLabel(r.start_hour, r.duration_hours);
+    $('#cancelSheetTitle').textContent = fmtLong(r.slot_date) + ' ' + resRange(r);
     $('#cancelSheetBody').textContent = r.label + ' 예약을 취소합니다. 회차는 차감되지 않습니다.';
     openDialog($('#cancelSheet'));
   }
@@ -1570,17 +1586,24 @@
 
     list.innerHTML = slots.map((s) => {
       const people = (s.reservations || []).map((r) => {
-        const isStart = Number(r.start_hour) === Number(s.start_hour);
+        // 1:1 수업은 10:30처럼 분 단위로 시작할 수 있습니다.
+        const rStart = resStartMin(r);
+        const slotStart = (Number(s.start_hour) || 0) * 60 + (Number(s.start_minute) || 0);
+        const isStart = rStart >= slotStart && rStart < slotStart + 60;
+        const isPrivateRes = r.program_type === 'private';
         const sessionText = r.session_index && r.pass_total
           ? r.session_index + '/' + r.pass_total + '회'
           : (r.pass_total == null ? '수강권 없이' : '');
         const carText = r.car_number ? ' · 차량 ' + escapeHtml(r.car_number) : '';
         const actions = statusActions(r);
+        const timeMeta = isPrivateRes
+          ? (isStart ? ' · ' + resRange(r) : ' · 계속')
+          : (isStart ? '' : ' · ' + hh(r.start_hour) + '부터');
         return '<div class="aperson">' +
           '<div class="ap-line">' +
             '<span class="ap-name">' + escapeHtml(r.name) + '</span>' +
             '<span class="badge ' + (STATUS_BADGE[r.status] || '') + '">' + escapeHtml(STATUS_LABEL[r.status] || r.status) + '</span>' +
-            '<span class="ap-meta">' + escapeHtml(r.label) + (isStart ? '' : ' · ' + hh(r.start_hour) + '부터') + '</span>' +
+            '<span class="ap-meta">' + escapeHtml(r.label) + timeMeta + '</span>' +
           '</div>' +
           '<div class="ap-line ap-line-foot">' +
             '<span class="ap-meta">' + escapeHtml(sessionText) + carText + '</span>' +
@@ -1608,7 +1631,7 @@
       return '<div class="aslot' + (people ? '' : ' is-empty') + (blocked ? ' is-blocked' : '') +
           (isPrivate ? ' is-private' : '') + '">' +
         '<div class="aslot-head">' +
-          '<span class="aslot-time">' + hh(s.start_hour) + '</span>' +
+          '<span class="aslot-time">' + mmText((Number(s.start_hour) || 0) * 60 + (Number(s.start_minute) || 0)) + '</span>' +
           '<span class="aslot-prog' + (blocked ? ' is-blocked' : '') + (isPrivate ? ' is-private' : '') + '">' +
             escapeHtml(s.label) + progNote + '</span>' +
           '<span class="aslot-count' + (full ? ' is-full' : '') + '"><b>' + s.load + '</b> / ' + s.capacity + '명</span>' +
@@ -1935,10 +1958,17 @@
   }
 
   /* ---- 1:1 수업 추가 (관리자) ---- */
-  function privateHourOptions(selected) {
+  // 30분 단위 시작 시각 — 09:00, 09:30, 10:00 … 22:30
+  function privateTimeOptions(selected) {
+    let keep = '10:00';
+    if (selected !== null && selected !== undefined && selected !== '') {
+      const s = String(selected);
+      keep = s.indexOf(':') >= 0 ? s : mmText((Number(s) || 0) * 60);
+    }
     let html = '';
-    for (let h = 9; h <= 22; h++) {
-      html += '<option value="' + h + '"' + (Number(selected) === h ? ' selected' : '') + '>' + hh(h) + '</option>';
+    for (let m = 9 * 60; m <= 22 * 60 + 30; m += 30) {
+      const value = mmText(m);
+      html += '<option value="' + value + '"' + (value === keep ? ' selected' : '') + '>' + mmText(m) + '</option>';
     }
     return html;
   }
@@ -1996,13 +2026,14 @@
       '<label class="field"><span>회원</span><select id="privateMember"><option value="">회원을 골라 주세요</option></select></label>' +
       '<div class="form-row">' +
         '<label class="field"><span>날짜</span><input type="date" id="privateDate" value="' + escapeHtml(dateIso) + '" /></label>' +
-        '<label class="field"><span>시작 시간</span><select id="privateHour">' + privateHourOptions(startHour) + '</select></label>' +
+        '<label class="field"><span>시작 시간</span><select id="privateHour">' + privateTimeOptions(startHour) + '</select></label>' +
       '</div>' +
       '<label class="field"><span>길이</span><select id="privateDuration">' +
-        '<option value="1">1시간</option>' +
-        '<option value="2">2시간 (90분 수업용)</option>' +
+        '<option value="90" selected>90분 (1:1 기본)</option>' +
+        '<option value="60">60분</option>' +
+        '<option value="120">120분</option>' +
       '</select></label>' +
-      '<p class="sheet-note sheet-note-quiet" id="privatePassNote">회원에게 1:1 수업 수강권이 있으면 한 회차를 자동으로 사용하고, 없으면 수강권 없이 등록합니다. 그 시간은 다른 회원 화면에서 마감으로 보입니다.</p>';
+      '<p class="sheet-note sheet-note-quiet" id="privatePassNote">회원에게 1:1 수업 수강권이 있으면 한 회차를 자동으로 사용하고, 없으면 수강권 없이 등록합니다. 그 수업 시간과 겹치는 시간표 칸은 다른 회원 화면에서 마감으로 보입니다.</p>';
 
     openDialog(dlg);
     fillPrivateMembers();
@@ -2015,11 +2046,14 @@
   async function confirmPrivateBook() {
     const memberId = $('#privateMember') ? $('#privateMember').value : '';
     const dateIso = $('#privateDate') ? $('#privateDate').value : '';
-    const hour = $('#privateHour') ? $('#privateHour').value : '';
-    const duration = $('#privateDuration') ? $('#privateDuration').value : '1';
+    const timeValue = $('#privateHour') ? $('#privateHour').value : '';
+    const duration = $('#privateDuration') ? $('#privateDuration').value : '90';
     const msg = $('#privateSheetMsg');
     if (!memberId) { setMsg(msg, '회원을 골라 주세요.'); return; }
     if (!dateIso) { setMsg(msg, '날짜를 골라 주세요.'); return; }
+    const parts = String(timeValue).split(':');
+    const hour = Number(parts[0]);
+    const minute = Number(parts[1] || 0);
 
     const btn = $('#privateConfirmBtn');
     if (btn) btn.disabled = true;
@@ -2028,8 +2062,9 @@
       const res = await rpc('admin_book_private', {
         p_user_id: memberId,
         p_date: dateIso,
-        p_start_hour: Number(hour),
-        p_duration_hours: Number(duration),
+        p_start_hour: hour,
+        p_start_minute: minute,
+        p_duration_minutes: Number(duration),
         p_pass_id: null
       });
       if (!res || !res.ok) {
