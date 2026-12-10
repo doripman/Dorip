@@ -75,11 +75,12 @@ create index if not exists videos_chapter_sort_idx
 --    slot_kind  : 시간 칸의 종류
 --      hb      = 60분·120분 훈련이 함께 쓰는 칸 (정원 7명, 한 시간 기준)
 --      yoga    = 도립 요가 (정원 10명)
---      free    = 자율 훈련 (정원 7명)
+--      free    = 자율 훈련 (2시간, 정원 7명)
 --      private = 1:1 수업 (정원 1명, 고정 시간표에 칸이 없고 관리자가 날짜·시간을 정해 넣음)
 --    program_settings : 수강권 종류와 시간 칸의 연결
 --      60분 수강권   → hb 칸 1시간
 --      120분 수강권  → hb 칸 2시간 연속 (두 시간 모두 자리가 있어야 함)
+--      자율 훈련      → free 칸 2시간 연속 (두 시간 모두 자리가 있어야 함, 2026-12-10)
 --      1:1 수업      → private 칸. schedule_slots 에는 넣지 않습니다.
 --                      관리자가 관리 화면에서 날짜·시작 시간·길이(1·2시간)를 골라
 --                      admin_book_private() 로 예약하고, 그 시간은 다른 예약을 받지 않습니다.
@@ -126,7 +127,7 @@ insert into public.program_settings (program_type, label_ko, kind, duration_hour
   ('60',      '60분 훈련',  'hb',      1, 1),
   ('120',     '120분 훈련', 'hb',      2, 2),
   ('yoga',    '도립 요가',  'yoga',    1, 3),
-  ('free',    '자율 훈련',  'free',    1, 4),
+  ('free',    '자율 훈련',  'free',    2, 4),
   ('private', '1:1 수업',   'private', 1, 5)
 on conflict (program_type) do update
   set label_ko       = excluded.label_ko,
@@ -326,7 +327,12 @@ begin
   if new.start_minute is null then
     new.start_minute := 0;
   end if;
+  -- 길이(분)을 따로 주지 않고 시간(duration_hours)만 준 INSERT 는 그 시간을 그대로 씁니다.
+  --   (duration_minutes 기본값 60 이 이미 들어 있어 그냥 두면 2시간·120분 예약이 1시간으로 줄어듭니다 — 2026-12-10)
   if new.duration_minutes is null
+     or (tg_op = 'INSERT'
+         and new.duration_minutes = 60
+         and coalesce(new.duration_hours, 1) > 1)
      or (tg_op = 'UPDATE'
          and new.duration_hours is distinct from old.duration_hours
          and new.duration_minutes is not distinct from old.duration_minutes) then
@@ -811,7 +817,10 @@ $$;
 --    날짜별·시간별로 '예약할 수 있는지(boolean)' 만 돌려줍니다.
 --    인원수·예약자 이름은 절대 돌려주지 않습니다.
 --    open       : 그 시간에 자리가 있음 (60분·요가·자율)
---    open_120   : 그 시간과 다음 시간이 모두 60·120분 칸이고 둘 다 자리가 있음
+--    open_120   : 그 시간과 다음 시간이 모두 같은 종류의 2시간 칸이고 둘 다 자리가 있음
+--                   · 60·120분(hb) → 두 시간 모두 hb 이고 자리가 있어야 함
+--                   · 자율 훈련(free) → 두 시간 모두 free 이고 자리가 있어야 함 (2026-12-10)
+--                 프론트는 free 도 open_120 으로 2시간 예약 가능 여부를 판단합니다.
 --    blocked    : 관리자가 차단해 둔 날·시간. true 이면 open·open_120·cutoff 가 모두 false
 create or replace function public.get_booking_schedule(
   p_start_date date default null,
@@ -862,7 +871,7 @@ begin
                         and (public.slot_load(d.dt::date, s.start_hour, s.slot_kind) < k.capacity)
                         and (public.is_admin()
                              or public.slot_start_at(d.dt::date, s.start_hour) - interval '1 hour' > now())),
-               'open_120', case when s.slot_kind = 'hb' then (
+               'open_120', case when s.slot_kind in ('hb', 'free') then (
                    not bl.blocked
                    and not bl.blocked_next
                    and not public.private_taken(d.dt::date, s.start_hour)
@@ -872,10 +881,10 @@ begin
                       where s2.version_id = v.id
                         and s2.weekday = s.weekday
                         and s2.start_hour = s.start_hour + 1
-                        and s2.slot_kind = 'hb'
+                        and s2.slot_kind = s.slot_kind
                    )
-                   and public.slot_load(d.dt::date, s.start_hour + 1, 'hb') < k.capacity
-                   and public.slot_load(d.dt::date, s.start_hour, 'hb') < k.capacity
+                   and public.slot_load(d.dt::date, s.start_hour + 1, s.slot_kind) < k.capacity
+                   and public.slot_load(d.dt::date, s.start_hour, s.slot_kind) < k.capacity
                    and (public.is_admin()
                         or public.slot_start_at(d.dt::date, s.start_hour) - interval '1 hour' > now())
                  ) else null end,
@@ -932,6 +941,7 @@ $$;
 --      · 회원은 수업 시작 1시간 전까지만 (관리자는 예외)
 --      · 그 날 그 시간에 열린 칸이어야 함
 --      · 120분은 두 시간이 연속으로 열려 있고, 두 시간 모두 정원이 남아야 함
+--      · 자율 훈련도 2시간(두 시간 연속, 두 시간 모두 정원이 남아야 함) — program_settings.duration_hours = 2 (2026-12-10)
 --      · 승인된 회원만 예약할 수 있음(관리자 포함)
 --      · 수강권 프로그램과 시간 칸이 맞아야 함
 --      · 수강권 만료일이 지난 날짜는 예약할 수 없음
@@ -1071,7 +1081,9 @@ begin
          and s.slot_kind = v_kind
     ) then
       return jsonb_build_object('ok', false, 'code', 'slot_next',
-        'message', '120분 수업은 두 시간이 연속으로 열린 시간에만 예약할 수 있습니다.');
+        'message', case when v_kind = 'free'
+                        then '자율 훈련은 2시간(두 시간 연속)으로만 예약할 수 있습니다. 두 시간이 이어서 열린 시작 시간을 골라 주세요.'
+                        else '120분 수업은 두 시간이 연속으로 열린 시간에만 예약할 수 있습니다.' end);
     end if;
   end if;
 
@@ -1171,10 +1183,12 @@ begin
   end loop;
 
   insert into public.reservations
-    (user_id, pass_id, slot_date, start_hour, duration_hours, slot_kind, program_type, status, created_by)
+    (user_id, pass_id, slot_date, start_hour, start_minute, duration_hours, duration_minutes,
+     slot_kind, program_type, status, created_by)
   values
     (v_target, case when v_admin_free then null else v_pass.id end,
-     p_date, p_start_hour::smallint, v_duration, v_kind, p_program_type, 'booked', v_actor)
+     p_date, p_start_hour::smallint, 0, v_duration, (v_duration * 60)::smallint,
+     v_kind, p_program_type, 'booked', v_actor)
   returning id into v_id;
 
   return jsonb_build_object('ok', true, 'id', v_id, 'message', '예약했습니다.');

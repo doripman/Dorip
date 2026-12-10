@@ -554,6 +554,25 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .price-table tr:last-child th, .price-table tr:last-child td { border-bottom: 0; }
 .price-block .fineprint { margin-top: 12px; }
 
+/* 자율 훈련 — 정규 수강권 아래 작은 보조 안내 (2026-12-10) */
+.price-block-sub {
+  padding: 18px 20px; background: var(--surface);
+  border: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-items: flex-start;
+  column-gap: 40px; row-gap: 10px;
+}
+.price-block-sub .price-title { font-size: 15px; margin-bottom: 0; flex: 0 0 100%; }
+.price-table-compact { flex: 0 1 320px; max-width: 320px; font-size: 13.5px; }
+.price-table-compact tbody th, .price-table-compact tbody td { padding: 8px 8px 8px 0; }
+.price-table-compact .price { font-size: 14.5px; }
+.price-block-sub .fineprint { margin-top: 0; flex: 1 1 260px; max-width: 58ch; }
+
+@media (max-width: 379px) {
+  .price-block-sub { padding: 16px 14px; column-gap: 20px; }
+  .price-table-compact { font-size: 13px; }
+  .price-table-compact tbody th, .price-table-compact tbody td { padding: 7px 6px 7px 0; }
+}
+
 .policy {
   margin-top: 16px; padding: 18px 20px; border-radius: var(--radius);
   border: 1px dashed var(--line-strong); background: var(--surface);

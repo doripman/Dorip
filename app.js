@@ -30,6 +30,8 @@
     free: ['free'],
     private: []            // 1:1 수업은 고정 시간표 칸이 없고 관리 화면에서만 넣습니다
   };
+  /* 프로그램 길이(시간) — 자율 훈련은 2시간(120분) 단위로 예약합니다 (2026-12-10) */
+  const PROGRAM_HOURS = { '60': 1, '120': 2, yoga: 1, free: 2, private: 1 };
   const PROGRAM_LABEL = {
     '60': '60분 훈련',
     '120': '120분 훈련',
@@ -1010,6 +1012,15 @@
     return passes.find((p) => p.program_type === program && p.usable) || null;
   }
 
+  /* 내가 그 시간 칸에 걸쳐 잡아 둔 예약 (자율 훈련 2시간 표시에 씁니다) */
+  function myReservedAt(slot) {
+    const list = (state.overview && state.overview.reservations) || [];
+    const date = String(slot.slot_date).slice(0, 10);
+    const hourMin = (Number(slot.start_hour) || 0) * 60;
+    return list.find((r) => String(r.slot_date).slice(0, 10) === date &&
+      resStartMin(r) <= hourMin && hourMin < resStartMin(r) + resDurationMin(r)) || null;
+  }
+
   function renderSlots() {
     const list = $('#slotList');
     const empty = $('#slotEmpty');
@@ -1026,9 +1037,15 @@
     if (empty) empty.hidden = true;
 
     list.innerHTML = slots.map((s) => {
-      const duration = 1;
       const mine = s.my_status;
       const programs = KIND_PROGRAMS[s.slot_kind] || ['60'];
+      /* 한 칸에 프로그램이 하나뿐이고 두 시간짜리(자율 훈련)이면, 두 시간이 이어서 열린
+         시작 시간에서만 '17:00 – 19:00' 으로 보여 줍니다. 그렇지 않은 시간은 그 시간
+         칸(18:00 – 19:00)만 보여 주고 '2시간 시작 불가'로 안내합니다. */
+      const span = programs.length === 1 ? (PROGRAM_HOURS[programs[0]] || 1) : 1;
+      const myRes = mine ? myReservedAt(s) : null;
+      const startsHere = !myRes || resStartMin(myRes) === (Number(s.start_hour) || 0) * 60;
+      const twoHourStart = span === 2 && startsHere && (!!s.open_120 || !!myRes);
       const hasPass = isAdmin(state.profile) || programs.some((p) => usablePass(p));
       let right;
       if (mine === 'booked') {
@@ -1043,15 +1060,17 @@
         right = '<span class="slot-state is-blocked">예약 불가</span>';
       } else if (!s.open) {
         right = '<span class="slot-state">' + (s.cutoff ? '예약 마감' : '마감') + '</span>';
+      } else if (span === 2 && !s.open_120) {
+        right = '<span class="slot-state">2시간 시작 불가</span>';
       } else if (!hasPass) {
         right = '<span class="slot-state">수강권 없음</span>';
       } else {
         right = '<button class="slot-cta" type="button" data-book-hour="' + s.start_hour + '">예약</button>';
       }
-      const off = (s.past || !s.open || s.blocked) && !mine ? ' is-off' : '';
+      const off = (s.past || !s.open || s.blocked || (span === 2 && !s.open_120 && !mine)) && !mine ? ' is-off' : '';
       const mineClass = mine === 'booked' ? ' is-mine' : '';
       return '<div class="slot-row' + off + (s.blocked ? ' is-blocked' : '') + mineClass + '">' +
-        '<div class="slot-time">' + hh(s.start_hour) + '<span>– ' + hh(s.start_hour + duration) + '</span></div>' +
+        '<div class="slot-time">' + hh(s.start_hour) + '<span>– ' + hh(s.start_hour + (twoHourStart ? 2 : 1)) + '</span></div>' +
         '<div class="slot-prog">' + escapeHtml(s.label) + '</div>' +
         right +
       '</div>';
@@ -1208,9 +1227,10 @@
 
     programs.forEach((program) => {
       const pass = usablePass(program);
-      const isTwo = program === '120';
+      /* 자율 훈련은 2시간(120분) 단위입니다 — 두 시간이 이어서 열려 있어야 예약됩니다. */
+      const duration = PROGRAM_HOURS[program] || 1;
+      const isTwo = duration === 2;
       const roomOk = isTwo ? !!slot.open_120 : !!slot.open;
-      const duration = isTwo ? 2 : 1;
       const label = PROGRAM_LABEL[program];
 
       let reason = '';
@@ -1598,7 +1618,9 @@
         const actions = statusActions(r);
         const timeMeta = isPrivateRes
           ? (isStart ? ' · ' + resRange(r) : ' · 계속')
-          : (isStart ? '' : ' · ' + hh(r.start_hour) + '부터');
+          : (isStart
+              ? (resDurationMin(r) > 60 ? ' · ' + resRange(r) : '')   /* 자율 훈련·120분은 '17:00 – 19:00' */
+              : ' · ' + hh(r.start_hour) + '부터');
         return '<div class="aperson">' +
           '<div class="ap-line">' +
             '<span class="ap-name">' + escapeHtml(r.name) + '</span>' +
