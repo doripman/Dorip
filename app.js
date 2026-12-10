@@ -150,6 +150,7 @@
     activitySeenBefore: '',
     activityUnread: 0,
     passCtx: null,
+    passDoneOpen: false,
     nameCtx: null,
     nameSaving: false,
     carCtx: null,
@@ -1623,7 +1624,11 @@
               : ' · ' + hh(r.start_hour) + '부터');
         return '<div class="aperson">' +
           '<div class="ap-line">' +
-            '<span class="ap-name">' + escapeHtml(r.name) + '</span>' +
+            '<button class="ap-name ap-name-btn" type="button" data-member-pass="' + escapeHtml(r.user_id) + '"' +
+              ' aria-label="' + escapeHtml(r.name) + ' 님 수강권 열기">' +
+              '<span class="ap-name-text">' + escapeHtml(r.name) + '</span>' +
+              '<span class="ap-name-go" aria-hidden="true">›</span>' +
+            '</button>' +
             '<span class="badge ' + (STATUS_BADGE[r.status] || '') + '">' + escapeHtml(STATUS_LABEL[r.status] || r.status) + '</span>' +
             '<span class="ap-meta">' + escapeHtml(r.label) + timeMeta + '</span>' +
           '</div>' +
@@ -2135,6 +2140,17 @@
     return { cls: '', suffix: '' };
   }
 
+  /* 수강권 편집 시트의 상태 배지 — 사용 중 / 사용 완료 / 기간 만료 / 비활성 */
+  function passStateOf(p, today) {
+    const used = Number(p.used_sessions) || 0;
+    const total = Number(p.total_sessions) || 0;
+    const expires = p.expires_on ? String(p.expires_on) : '';
+    if (isPassActive(p, today)) return { key: 'active', label: '사용 중', cls: 'is-accent' };
+    if (total > 0 && used >= total) return { key: 'done', label: '사용 완료', cls: 'is-done' };
+    if (!expires || expires < today) return { key: 'expired', label: '기간 만료', cls: 'is-warn' };
+    return { key: 'inactive', label: '비활성', cls: '' };
+  }
+
   function memberPassesFor(memberId, program) {
     const ps = passesOf(memberId);
     return program === 'all' ? ps : ps.filter((p) => p.program_type === program);
@@ -2601,10 +2617,15 @@
     };
     const isNew = !pass;
     const started = p.started_on || toIso(new Date());
-    return '<form class="pass-edit" data-pass-form="' + (isNew ? 'new' : escapeHtml(p.id)) + '" data-member="' + escapeHtml(memberId) + '">' +
+    const today = (state.overview && state.overview.today) || toIso(new Date());
+    const st = isNew ? null : passStateOf(p, today);
+    return '<form class="pass-edit' + (isNew ? '' : ' is-' + st.key) + '" data-pass-form="' + (isNew ? 'new' : escapeHtml(p.id)) + '" data-member="' + escapeHtml(memberId) + '">' +
       '<div class="pass-edit-head">' +
         '<span class="pass-edit-title">' + (isNew ? '새 수강권' : '수강권') + '</span>' +
-        (isNew ? '' : '<span class="badge">' + escapeHtml(PROGRAM_LABEL[p.program_type] || p.program_type) + '</span>') +
+        (isNew ? '' : '<span class="pass-edit-badges">' +
+          '<span class="badge">' + escapeHtml(PROGRAM_LABEL[p.program_type] || p.program_type) + '</span>' +
+          '<span class="badge ' + st.cls + '">' + escapeHtml(st.label) + '</span>' +
+        '</span>') +
       '</div>' +
       '<div class="pass-edit-grid">' +
         '<label class="field"><span>프로그램</span><select name="program_type">' +
@@ -2631,21 +2652,99 @@
     '</form>';
   }
 
+  /* 끝난(사용 완료·기간 만료·비활성) 수강권 — 한 줄 요약 카드 */
+  function passDoneRowHtml(p, memberId, today) {
+    const st = passStateOf(p, today);
+    const used = Number(p.used_sessions) || 0;
+    const total = Number(p.total_sessions) || 0;
+    const program = PROGRAM_LABEL[p.program_type] || p.program_type;
+    const range = (p.started_on ? String(p.started_on) : '—') + ' ~ ' + (p.expires_on ? String(p.expires_on) : '—');
+    const id = escapeHtml(p.id);
+    return '<div class="pass-done-item">' +
+        '<div class="pass-done-row">' +
+          '<span class="pass-done-main">' +
+            '<span class="pass-done-line">' + escapeHtml(program) + ' · ' + used + '/' + total + '회</span>' +
+            '<span class="pass-done-range">' + escapeHtml(range) + '</span>' +
+          '</span>' +
+          '<span class="badge ' + st.cls + '">' + escapeHtml(st.label) + '</span>' +
+          '<button class="btn btn-ghost btn-sm pass-done-edit-btn" type="button" data-pass-more="' + id +
+            '" aria-expanded="false" aria-controls="passDoneForm-' + id + '">수정</button>' +
+        '</div>' +
+        '<div class="pass-done-form" id="passDoneForm-' + id + '" data-pass-form-wrap="' + id + '" hidden>' +
+          passEditorHtml(p, memberId) +
+        '</div>' +
+      '</div>';
+  }
+
   function openPassSheet(memberId) {
+    if (!state.adminMembers) return ensureAdminMembers(true).then(() => openPassSheet(memberId));
     const member = (state.adminMembers || []).find((m) => String(m.id) === String(memberId));
-    if (!member) return;
+    if (!member) { toast('회원 정보를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.'); return; }
+    if (String(state.passCtx) !== String(memberId)) state.passDoneOpen = false;
     state.passCtx = memberId;
     setMsg($('#passSheetMsg'), '');
     $('#passSheetTitle').textContent = (member.name || member.email || '회원') + ' 님 수강권';
+
+    const today = (state.overview && state.overview.today) || toIso(new Date());
+    const all = passesOf(memberId);
+    const live = all.filter((p) => isPassActive(p, today))
+      .sort((a, b) => String(b.expires_on).localeCompare(String(a.expires_on)));
+    const finished = all.filter((p) => !isPassActive(p, today))
+      .sort((a, b) => String(b.expires_on).localeCompare(String(a.expires_on)));
+    const openDone = !!state.passDoneOpen && finished.length > 0;
+
+    const doneBlock = finished.length
+      ? '<button class="pass-done-toggle' + (openDone ? ' is-open' : '') + '" type="button"' +
+          ' data-pass-done-toggle data-count="' + finished.length + '" aria-expanded="' + (openDone ? 'true' : 'false') + '"' +
+          ' aria-controls="passDoneList">' +
+          '<span class="pass-done-label">' + (openDone ? '접기' : '끝난 수강권 ' + finished.length + '건') + '</span>' +
+          '<span class="pass-done-caret" aria-hidden="true">' + (openDone ? '▾' : '▸') + '</span>' +
+        '</button>' +
+        '<div class="pass-done-list" id="passDoneList"' + (openDone ? '' : ' hidden') + '>' +
+          finished.map((p) => passDoneRowHtml(p, memberId, today)).join('') +
+        '</div>'
+      : '';
+
     $('#passSheetBody').innerHTML =
       '<p class="sheet-section-title">등록된 수강권</p>' +
-      (passesOf(memberId).length
-        ? passesOf(memberId).map((p) => passEditorHtml(p, memberId)).join('')
-        : '<p class="sheet-note sheet-note-quiet">등록된 수강권이 없습니다. 아래에서 추가해 주세요.</p>') +
+      (!all.length
+        ? '<p class="sheet-note sheet-note-quiet">등록된 수강권이 없습니다. 아래에서 추가해 주세요.</p>'
+        : '') +
+      (all.length && !live.length
+        ? '<p class="sheet-note sheet-note-quiet">지금 쓸 수 있는 수강권이 없습니다. 아래에서 새 수강권을 추가해 주세요.</p>'
+        : '') +
+      live.map((p) => passEditorHtml(p, memberId)).join('') +
+      doneBlock +
       '<p class="sheet-section-title">수강권 추가</p>' +
       '<p class="sheet-note sheet-note-quiet">시작일은 결제일이 아니라 첫 수업(1회차)을 시작한 날로 넣어 주세요. 만료일은 시작일 기준으로 자동 계산됩니다.</p>' +
       passEditorHtml(null, memberId);
     openDialog($('#passSheet'));
+  }
+
+  /* '끝난 수강권 N건 ▸ / 접기 ▾' — 목록을 접고 편다 */
+  function togglePassDone(btn) {
+    const list = $('#passDoneList');
+    if (!list) return;
+    const open = list.hidden;
+    list.hidden = !open;
+    state.passDoneOpen = open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.classList.toggle('is-open', open);
+    const label = btn.querySelector('.pass-done-label');
+    if (label) label.textContent = open ? '접기' : '끝난 수강권 ' + (btn.getAttribute('data-count') || '0') + '건';
+    const caret = btn.querySelector('.pass-done-caret');
+    if (caret) caret.textContent = open ? '▾' : '▸';
+  }
+
+  /* 끝난 수강권 요약 줄의 [수정] — 그 카드의 편집 폼을 열고 닫는다 */
+  function togglePassDoneForm(btn) {
+    const id = btn.getAttribute('data-pass-more');
+    const wrap = $$('[data-pass-form-wrap]').find((el) => el.getAttribute('data-pass-form-wrap') === id);
+    if (!wrap) return;
+    const open = wrap.hidden;
+    wrap.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? '접기' : '수정';
   }
 
   async function submitPassForm(form) {
@@ -3494,6 +3593,12 @@
         }
         return;
       }
+
+      const passDoneToggle = t.closest('[data-pass-done-toggle]');
+      if (passDoneToggle) { togglePassDone(passDoneToggle); return; }
+
+      const passMore = t.closest('[data-pass-more]');
+      if (passMore) { togglePassDoneForm(passMore); return; }
 
       const memberPass = t.closest('[data-member-pass]');
       if (memberPass) { openPassSheet(memberPass.getAttribute('data-member-pass')); return; }
