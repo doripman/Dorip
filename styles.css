@@ -656,6 +656,16 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .form-msg { font-size: 13px; color: var(--danger-text); min-height: 0; }
 .form-msg:empty { display: none; }
 .form-msg.is-ok { color: var(--ok); }
+
+/* 로그인 — 이메일 저장 체크박스 */
+.save-email {
+  display: flex; align-items: center; gap: 7px;
+  margin-top: -2px; font-size: 13px; font-weight: 600; color: var(--muted);
+  letter-spacing: -0.01em; cursor: pointer;
+  -webkit-user-select: none; user-select: none;
+}
+.save-email input { flex: 0 0 auto; width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+.save-email span { line-height: 1.2; }
 .form-row { display: grid; gap: 14px; }
 .form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 

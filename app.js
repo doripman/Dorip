@@ -390,13 +390,20 @@
   }
 
   /* ---------------------------------------------------------------- 라우팅 */
-  const VALID_ROUTES = { home: 1, login: 1, my: 1, guide: 1, admin: 1 };
+  const VALID_ROUTES = { home: 1, login: 1, signup: 1, my: 1, guide: 1, admin: 1 };
 
   function routeFromHash(hashValue) {
     const h = (hashValue == null ? (location.hash || '') : String(hashValue))
       .replace(/^[^#]*/, '').replace(/^#\/?/, '').split('?')[0];
     if (h.indexOf('pricing') === 0) return 'home';
+    /* #/signup 은 같은 인증 화면을 회원가입 탭으로 엽니다. */
+    if (h === 'signup') return 'login';
     return VALID_ROUTES[h] ? h : 'home';
+  }
+
+  /* 주소가 #/signup 이면 회원가입 탭으로 엽니다. */
+  function hashWantsSignup() {
+    return /^#\/?signup$/.test((location.hash || '').split('?')[0]);
   }
 
   function navigate(route, opts) {
@@ -410,7 +417,10 @@
     });
     if (!opts || opts.scroll !== false) window.scrollTo({ top: 0, behavior: 'auto' });
 
-    if (route === 'login') renderLogin();
+    if (route === 'login') {
+      setAuthTab(hashWantsSignup() ? 'signup' : 'login');
+      renderLogin();
+    }
     if (route === 'my') renderMy();
     if (route === 'guide') renderGuide();
     if (route === 'admin') renderAdmin();
@@ -444,6 +454,8 @@
     window.addEventListener('hashchange', () => {
       const route = routeFromHash();
       if (route === state.route) {
+        /* 이미 인증 화면에 있어도 #/login ↔ #/signup 으로 탭은 바꿉니다. */
+        if (route === 'login') setAuthTab(hashWantsSignup() ? 'signup' : 'login');
         if (location.hash.indexOf('pricing') !== -1) {
           const target = document.getElementById('pricing');
           if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -523,6 +535,85 @@
     };
   }
 
+  /* ---- 로그인 토큰 저장소: localStorage + IndexedDB 복사본 ----
+     아이폰(사파리·홈 화면 앱)은 오래 쓰지 않으면 사이트 저장소를 비웁니다. 그때도 로그인이
+     풀리지 않도록 Supabase 로그인 토큰을 두 곳에 함께 저장하고, localStorage 가 비어 있으면
+     IndexedDB 복사본을 되살려 씁니다. Supabase JS v2 는 storage 의 getItem·setItem·
+     removeItem 을 await 하므로 async 메서드여도 됩니다. */
+  const AUTH_DB = 'dorip-auth-backup';
+  const AUTH_STORE = 'auth';
+  let authDbPromise = null;
+
+  function openAuthDb() {
+    if (authDbPromise) return authDbPromise;
+    authDbPromise = new Promise((resolve) => {
+      if (!window.indexedDB) { resolve(null); return; }
+      let done = false;
+      const finish = (db) => { if (done) return; done = true; resolve(db); };
+      try {
+        const req = window.indexedDB.open(AUTH_DB, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(AUTH_STORE)) db.createObjectStore(AUTH_STORE);
+        };
+        req.onsuccess = () => finish(req.result);
+        req.onerror = () => finish(null);
+        req.onblocked = () => finish(null);
+        /* 사생활 보호 모드처럼 DB 가 열리지 않는 경우 로그인 확인이 늦어지지 않게 1.5초까지만 기다립니다. */
+        setTimeout(() => {
+          if (done) return;
+          finish(null);
+          authDbPromise = null;     // 다음 호출에서 다시 시도
+        }, 1500);
+      } catch (err) {
+        finish(null);
+      }
+    });
+    return authDbPromise;
+  }
+
+  function authDbRun(mode, run) {
+    return openAuthDb().then((db) => new Promise((resolve) => {
+      if (!db) { resolve(null); return; }
+      let done = false;
+      const finish = (value) => { if (done) return; done = true; resolve(value === undefined ? null : value); };
+      try {
+        const req = run(db.transaction(AUTH_STORE, mode).objectStore(AUTH_STORE));
+        req.onsuccess = () => finish(req.result);
+        req.onerror = () => finish(null);
+      } catch (err) {
+        finish(null);
+      }
+    })).catch(() => null);
+  }
+
+  const authBackup = {
+    get: (key) => authDbRun('readonly', (store) => store.get(key)),
+    set: (key, value) => authDbRun('readwrite', (store) => store.put(value, key)),
+    del: (key) => authDbRun('readwrite', (store) => store.delete(key))
+  };
+
+  const authStorage = {
+    async getItem(key) {
+      let value = null;
+      try { value = window.localStorage.getItem(key); } catch (err) { value = null; }
+      if (value) return value;
+      /* localStorage 가 비었습니다 — IndexedDB 복사본에서 되살립니다. */
+      const backup = await authBackup.get(key);
+      if (typeof backup !== 'string' || !backup) return null;
+      try { window.localStorage.setItem(key, backup); } catch (err) { /* 공간이 없어도 이번 로그인은 유지 */ }
+      return backup;
+    },
+    async setItem(key, value) {
+      try { window.localStorage.setItem(key, value); } catch (err) { /* IndexedDB 에만 남깁니다 */ }
+      await authBackup.set(key, value);
+    },
+    async removeItem(key) {
+      try { window.localStorage.removeItem(key); } catch (err) { /* 무시 */ }
+      await authBackup.del(key);
+    }
+  };
+
   function initSupabase() {
     const conf = readConfig();
     state.configured = conf.ok;
@@ -544,7 +635,12 @@
     }
 
     state.sb = window.supabase.createClient(conf.url, conf.key, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        storage: authStorage       // localStorage + IndexedDB 두 곳에 저장·복원
+      }
     });
 
     state.sb.auth.onAuthStateChange((event, session) => {
@@ -582,6 +678,75 @@
     });
   }
 
+  /* ---------------------------------------------------------------- 로그인 유지 (앱으로 돌아올 때) */
+  /* 아이폰은 앱을 백그라운드에 두면 타이머가 멈춰 토큰 자동 갱신도 멈춥니다. 화면에 다시
+     돌아온 순간 한 번 확인해, 만료된 토큰이면 새로 받아 로그인이 풀리지 않게 합니다.
+     저장소에 토큰이 남아 있는데 화면만 로그인 전으로 돌아간 경우에는 그대로 되살립니다. */
+  let sessionWakeAt = 0;
+
+  async function wakeSession() {
+    if (!state.sb || document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    if (now - sessionWakeAt < 1000) return;   // 짧은 사이에 여러 번 불리면 한 번만
+    sessionWakeAt = now;
+
+    try {
+      if (typeof state.sb.auth.startAutoRefresh === 'function') state.sb.auth.startAutoRefresh();
+    } catch (err) { /* 무시 */ }
+
+    let session = null;
+    try {
+      const res = await state.sb.auth.getSession();
+      session = (res && res.data && res.data.session) || null;
+    } catch (err) { session = null; }
+
+    /* 만료됐거나 30초 안에 만료되면 미리 새로 받아 둡니다 (실패해도 화면은 그대로). */
+    const expiresAt = session && session.expires_at ? session.expires_at * 1000 : 0;
+    if (session && expiresAt && expiresAt - Date.now() < 30000) {
+      try {
+        const refreshed = await state.sb.auth.refreshSession();
+        const fresh = refreshed && refreshed.data && refreshed.data.session;
+        if (fresh) session = fresh;
+      } catch (err) { /* 무시 */ }
+    }
+
+    if (!session) {
+      if (!state.session) renderAll();
+      return;
+    }
+    if (state.session && state.user && state.session.user && state.session.user.id === session.user.id) {
+      state.session = session;
+      state.user = session.user;
+      return;
+    }
+    state.authChecked = true;
+    state.session = session;
+    state.user = session.user;
+    /* 다른 계정으로 바뀌었을 수 있으니 회원 정보는 다시 불러옵니다. */
+    state.profile = null;
+    state.profileState = 'idle';
+    loadProfile();
+  }
+
+  function initSessionKeepAlive() {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        wakeSession();
+        return;
+      }
+      /* 화면이 가려져 있는 동안에는 자동 갱신을 멈춥니다 (Supabase 권장 패턴).
+         다시 보일 때 wakeSession 이 startAutoRefresh 로 되살립니다. */
+      try {
+        if (state.sb && typeof state.sb.auth.stopAutoRefresh === 'function') state.sb.auth.stopAutoRefresh();
+      } catch (err) { /* 무시 */ }
+    });
+
+    /* 뒤로 가기로 되살아난 화면(bfcache)은 타이머가 멈춰 있었으므로 다시 확인합니다. */
+    window.addEventListener('pageshow', (ev) => {
+      if (ev && ev.persisted) wakeSession();
+    });
+  }
+
   function resetSession() {
     state.session = null;
     state.user = null;
@@ -597,6 +762,8 @@
     state.adminDay = null;
     state.myTried = false;
     state.myError = '';
+    /* 로그아웃 뒤에는 저장해 둔 이메일을 다시 채워 넣습니다. */
+    savedEmailLoaded = false;
     renderAll();
   }
 
@@ -636,6 +803,7 @@
       }
       if (isAdmin(state.profile) && state.route === 'admin') loadAdminDay();
       if (canUse(state.profile)) refreshActivityBadge();
+      syncPushForDevice();
     }
   }
 
@@ -654,7 +822,7 @@
     const user = state.user;
 
     if (!user) {
-      box.innerHTML = '<a class="account-link" href="#/login">로그인</a>';
+      box.innerHTML = '<a class="account-link" href="#/signup">회원가입</a>';
     } else {
       const name = displayName();
       const initial = String(name).trim().charAt(0) || '회';
@@ -708,7 +876,7 @@
       return;
     }
     if (!state.authChecked) { show(loadPanel); return; }
-    if (!state.user) { show(authPanel); return; }
+    if (!state.user) { prefillSavedEmail(); show(authPanel); return; }
 
     if (state.profileState === 'loading' || state.profileState === 'idle') { show(loadPanel); return; }
     if (state.profileState === 'error') {
@@ -3335,21 +3503,81 @@
   }
 
   /* ---------------------------------------------------------------- 인증 폼 */
+  /* ---- 인증 화면 탭 (로그인 · 회원가입) ----
+     주소(#/login · #/signup)와 화면 탭을 같이 맞춥니다. */
+  let authTab = 'login';
+
+  function setAuthTab(target) {
+    authTab = target === 'signup' ? 'signup' : 'login';
+    $$('[data-auth-tab]').forEach((t) => {
+      const active = t.getAttribute('data-auth-tab') === authTab;
+      t.classList.toggle('is-active', active);
+      t.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    const loginForm = $('#loginForm');
+    const signupForm = $('#signupForm');
+    if (loginForm) {
+      loginForm.hidden = authTab !== 'login';
+      setMsg(loginForm.querySelector('[data-msg]'), '');
+    }
+    if (signupForm) {
+      signupForm.hidden = authTab !== 'signup';
+      setMsg(signupForm.querySelector('[data-msg]'), '');
+    }
+  }
+
+  /* ---- 로그인 이메일 저장 (localStorage + IndexedDB 복사본) ----
+     체크해 두면 다음에 로그인 화면을 열었을 때 이메일이 채워져 있습니다. */
+  const SAVED_EMAIL_KEY = 'dorip-login-email';
+  let savedEmailLoaded = false;
+
+  async function prefillSavedEmail() {
+    if (savedEmailLoaded) return;
+    savedEmailLoaded = true;
+    const form = $('#loginForm');
+    if (!form) return;
+    let email = '';
+    try { email = (await authStorage.getItem(SAVED_EMAIL_KEY)) || ''; } catch (err) { email = ''; }
+    email = String(email).trim();
+    if (!email) return;
+    const input = form.elements.email;
+    const box = form.querySelector('[name="saveEmail"]');
+    if (input && !input.value) input.value = email;   // 사용자가 이미 적은 값은 건드리지 않습니다
+    if (box) box.checked = true;
+  }
+
+  async function storeLoginEmail(form) {
+    if (!form) return;
+    const box = form.querySelector('[name="saveEmail"]');
+    const email = String((form.elements.email && form.elements.email.value) || '').trim();
+    try {
+      if (box && box.checked && email) await authStorage.setItem(SAVED_EMAIL_KEY, email);
+      else if (box && !box.checked) await authStorage.removeItem(SAVED_EMAIL_KEY);
+    } catch (err) { /* 저장·삭제에 실패해도 로그인은 그대로 */ }
+  }
+
   function initAuthForms() {
     $$('[data-auth-tab]').forEach((tab) => {
       tab.addEventListener('click', () => {
         const target = tab.getAttribute('data-auth-tab');
-        $$('[data-auth-tab]').forEach((t) => {
-          const active = t === tab;
-          t.classList.toggle('is-active', active);
-          t.setAttribute('aria-selected', active ? 'true' : 'false');
-        });
-        $('#loginForm').hidden = target !== 'login';
-        $('#signupForm').hidden = target !== 'signup';
-        setMsg($('#loginForm [data-msg]'), '');
-        setMsg($('#signupForm [data-msg]'), '');
+        setAuthTab(target);
+        /* 주소도 같이 바꿔 두어 새로고침해도 같은 탭이 열리게 합니다. */
+        try {
+          history.replaceState(null, '', target === 'signup' ? '#/signup' : '#/login');
+        } catch (err) { /* 주소를 못 바꿔도 탭은 바뀝니다 */ }
       });
     });
+
+    /* 로그인 화면을 처음 열 때 저장해 둔 이메일을 채워 넣습니다. */
+    prefillSavedEmail();
+    const saveEmailBox = $('#loginForm [name="saveEmail"]');
+    if (saveEmailBox) {
+      saveEmailBox.addEventListener('change', () => {
+        /* 체크를 풀면 바로 지웁니다. */
+        if (saveEmailBox.checked) return;
+        authStorage.removeItem(SAVED_EMAIL_KEY).catch(() => { /* 무시 */ });
+      });
+    }
 
     const loginForm = $('#loginForm');
     if (loginForm) {
@@ -3361,6 +3589,9 @@
         const password = form.elements.password.value;
         if (!email || !password) { setMsg(msg, '이메일과 비밀번호를 입력해 주세요.'); return; }
         if (!state.sb) { setMsg(msg, '연결 설정을 먼저 확인해 주세요.'); return; }
+
+        /* [이메일 저장] 체크 상태대로 저장하거나 지웁니다. */
+        await storeLoginEmail(form);
 
         const btn = form.querySelector('button[type="submit"]');
         btn.disabled = true;
@@ -3864,7 +4095,8 @@
     savedPushEndpoint = sub.endpoint;
   }
 
-  async function refreshPush() {
+  async function refreshPush(opts) {
+    const save = !opts || opts.save !== false;
     if (!pushSupported()) { PUSH.state = 'unsupported'; paintPush(); return; }
     if (isIosDevice() && !isStandaloneApp()) { PUSH.state = 'need-install'; paintPush(); return; }
     const before = PUSH.state;
@@ -3874,11 +4106,28 @@
       PUSH.state = 'blocked';
     } else if (sub) {
       PUSH.state = 'on';
-      savePushSubscription(sub, false).catch(() => { /* 저장 실패는 화면만 유지 */ });
+      if (save) savePushSubscription(sub, false).catch(() => { /* 저장 실패는 화면만 유지 */ });
     } else {
       PUSH.state = 'off';
     }
     paintPush();
+  }
+
+  /* ---- 로그인 직후 구독 자동 동기화 ----
+     관리 탭을 열지 않아도, 프로필을 불러온 김에 이 기기의 푸시 구독을 DB에 최신으로 맞춥니다.
+     (아이폰에서 구독 주소가 바뀌거나 기기를 새로 홈 화면에 추가했을 때 알림이 끊기지 않게) */
+  let pushSyncedUser = '';
+  let pushSyncedAt = 0;
+
+  function syncPushForDevice() {
+    if (!state.sb || !state.user) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    if (pushSyncedUser === state.user.id && Date.now() - pushSyncedAt < 60000) return;
+    pushSyncedUser = state.user.id;
+    pushSyncedAt = Date.now();
+    /* push_subscriptions 는 관리자만 읽고 쓸 수 있어(RLS), 관리자 기기만 DB에 기록하고
+       회원 기기는 알림 상태 표시만 맞춥니다. */
+    refreshPush({ save: isAdmin(state.profile) }).catch(() => { /* 조용히 무시 */ });
   }
 
   async function enablePush() {
@@ -4178,6 +4427,7 @@
     initAuthForms();
     initEvents();
     initPush();
+    initSessionKeepAlive();
     initBlockPanel();
     initSupabase();
     initRouter();
