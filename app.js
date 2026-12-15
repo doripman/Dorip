@@ -203,6 +203,12 @@
     d.setDate(d.getDate() + n);
     return toIso(d);
   }
+  /* 두 날짜 사이 일수 (만료일 - 시작일) */
+  function daysBetweenIso(a, b) {
+    const d1 = parseIso(a), d2 = parseIso(b);
+    if (!d1 || !d2) return 0;
+    return Math.max(0, Math.round((d2 - d1) / 86400000));
+  }
   function weekdayOf(iso) {
     const d = parseIso(iso);
     return d ? d.getDay() : 0;
@@ -1088,7 +1094,14 @@
       const used = Number(p.used) || 0;
       const remaining = Number(p.remaining) || 0;
       const pct = total ? Math.min(100, Math.round(((used + (Number(p.booked) || 0)) / total) * 100)) : 0;
-      const stateText = !p.active ? '정지' : p.expired ? '기간 만료' : remaining > 0 ? dday(p.expires_on, state.overview.today) : '사용 완료';
+      /* 아직 한 번도 차감되지 않은 '첫 수업 시 시작' 수강권 — 기간은 첫 출석일에 잡힙니다 (2026-12-15) */
+      const notStarted = used === 0 && p.start_on_first_use === true;
+      const durationDays = Number(p.duration_days) || 0;
+      const stateText = !p.active ? '정지'
+        : (notStarted && remaining > 0) ? '첫 수업 시 시작'
+        : p.expired ? '기간 만료'
+        : remaining > 0 ? dday(p.expires_on, state.overview.today)
+        : '사용 완료';
       const badgeClass = (p.usable ? 'is-ok' : 'is-warn');
       const metaBits = [];
       if (Number(p.booked)) metaBits.push('예약 ' + p.booked + '회');
@@ -1103,7 +1116,9 @@
         '<div class="pass-bar"><i style="width:' + pct + '%"></i></div>' +
         '<div class="pass-meta">' +
           '<span>' + metaText + '</span>' +
-          '<span>' + escapeHtml(fmtDot(p.expires_on)) + '까지</span>' +
+          '<span>' + (notStarted
+            ? '첫 수업 출석 시 시작' + (durationDays ? ' · ' + durationDays + '일권' : '')
+            : escapeHtml(fmtDot(p.expires_on)) + '까지') + '</span>' +
         '</div>' +
         (p.note ? '<div class="pass-meta"><span>' + escapeHtml(p.note) + '</span></div>' : '') +
       '</article>';
@@ -2288,11 +2303,15 @@
     return (state.adminBooked && state.adminBooked[p.id]) || 0;
   }
 
-  /* 수강권이 지금 쓸 수 있는 상태인지 — 사용 중(정지 아님) + 만료 전 + 회차 남음 */
+  /* 수강권이 지금 쓸 수 있는 상태인지 — 사용 중(정지 아님) + 만료 전 + 회차 남음
+     미사용 '첫 수업 시 시작' 수강권은 만료일이 아직 확정되지 않았으므로 만료로 보지 않습니다 (2026-12-15). */
+  function passNotStarted(p) {
+    return !!p && (Number(p.used_sessions) || 0) === 0 && p.start_on_first_use !== false;
+  }
   function isPassActive(p, today) {
     if (!p || p.active !== true) return false;
     const expires = p.expires_on ? String(p.expires_on) : '';
-    if (!expires || expires < today) return false;
+    if (!passNotStarted(p) && (!expires || expires < today)) return false;
     return (Number(p.used_sessions) || 0) < (Number(p.total_sessions) || 0);
   }
 
@@ -2315,7 +2334,7 @@
     const expires = p.expires_on ? String(p.expires_on) : '';
     if (isPassActive(p, today)) return { key: 'active', label: '사용 중', cls: 'is-accent' };
     if (total > 0 && used >= total) return { key: 'done', label: '사용 완료', cls: 'is-done' };
-    if (!expires || expires < today) return { key: 'expired', label: '기간 만료', cls: 'is-warn' };
+    if (!passNotStarted(p) && (!expires || expires < today)) return { key: 'expired', label: '기간 만료', cls: 'is-warn' };
     return { key: 'inactive', label: '비활성', cls: '' };
   }
 
@@ -2407,7 +2426,7 @@
     try {
       const [profiles, passes, booked] = await Promise.all([
         query(state.sb.from('profiles').select('id,name,email,approved,role,created_at,car_number').order('created_at', { ascending: false })),
-        query(state.sb.from('passes').select('id,user_id,program_type,total_sessions,used_sessions,started_on,expires_on,active,note').order('expires_on', { ascending: false })),
+        query(state.sb.from('passes').select('id,user_id,program_type,total_sessions,used_sessions,started_on,expires_on,duration_days,start_on_first_use,active,note').order('expires_on', { ascending: false })),
         query(state.sb.from('reservations').select('pass_id').eq('status', 'booked'))
       ]);
       state.adminMembers = profiles || [];
@@ -2787,6 +2806,14 @@
     const started = p.started_on || toIso(new Date());
     const today = (state.overview && state.overview.today) || toIso(new Date());
     const st = isNew ? null : passStateOf(p, today);
+    /* 미사용 '첫 수업 시 시작' 수강권 — 첫 출석일에 시작일·만료일이 확정됩니다 (2026-12-15) */
+    const startOnFirstUse = p.start_on_first_use !== false;
+    const hintDays = Number(p.duration_days) || daysBetweenIso(started, p.expires_on);
+    const hint = (startOnFirstUse && (Number(p.used_sessions) || 0) === 0)
+      ? '<p class="sheet-note sheet-note-quiet pass-edit-hint">첫 수업 출석 시 시작' +
+          (hintDays ? ' · 유효기간 ' + hintDays + '일' : '') +
+          ' — 미사용인 동안은 첫 출석일에 시작일·만료일이 확정됩니다.</p>'
+      : '';
     return '<form class="pass-edit' + (isNew ? '' : ' is-' + st.key) + '" data-pass-form="' + (isNew ? 'new' : escapeHtml(p.id)) + '" data-member="' + escapeHtml(memberId) + '">' +
       '<div class="pass-edit-head">' +
         '<span class="pass-edit-title">' + (isNew ? '새 수강권' : '수강권') + '</span>' +
@@ -2807,6 +2834,7 @@
         '<label class="field"><span>만료일</span><input type="date" name="expires_on" value="' + escapeHtml(p.expires_on) + '" /></label>' +
         '<label class="field"><span>메모</span><input type="text" name="note" maxlength="60" placeholder="예: 5회권" value="' + escapeHtml(p.note || '') + '" /></label>' +
       '</div>' +
+      hint +
       '<div class="pass-edit-foot">' +
         '<label class="check-line"><input type="checkbox" name="active"' + (p.active ? ' checked' : '') + ' /> 사용 중</label>' +
         '<div class="pass-edit-actions">' +
@@ -2884,7 +2912,7 @@
       live.map((p) => passEditorHtml(p, memberId)).join('') +
       doneBlock +
       '<p class="sheet-section-title">수강권 추가</p>' +
-      '<p class="sheet-note sheet-note-quiet">시작일은 결제일이 아니라 첫 수업(1회차)을 시작한 날로 넣어 주세요. 만료일은 시작일 기준으로 자동 계산됩니다.</p>' +
+      '<p class="sheet-note sheet-note-quiet">시작일은 결제일이 아니라 첫 수업(1회차)을 시작한 날로 넣어 주세요. 만료일은 시작일 기준으로 자동 계산됩니다. 미사용 수강권은 첫 출석일에 시작일·만료일이 확정됩니다.</p>' +
       passEditorHtml(null, memberId);
     openDialog($('#passSheet'));
   }

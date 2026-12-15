@@ -27,6 +27,7 @@ Supabase로 로그인 · 회원 승인 · **수강권 · 수업 예약** · 가�
 | `supabase/2026-12-09-private-1on1.sql` | 1:1 수업(프로그램 `private`, 정원 1명)·`admin_book_private()`·그 시간을 다른 회원에게 마감으로 처리하는 함수(`get_booking_schedule()`·`book_slot()`·`admin_day_schedule()`·`sync_reservation_calendar()`)만 따로 실행하는 파일(이미 적용됨) |
 | `supabase/2026-12-09-member-car-number.sql` | 회원 차량번호(`profiles.car_number`)·저장 RPC(`save_my_car_number()`·`admin_save_car_number()`)·캘린더 메모에만 차량번호를 넣는 `calendar_event_fields()`·`sync_reservation_calendar()`·`refresh_member_calendar()`만 따로 실행하는 파일(이미 적용됨) |
 | `supabase/2026-12-09-member-bell-notifications.sql` | 회원 알림(상단 종)용 `profiles.activity_seen_at`·`member_list_activity_logs()`·`member_mark_activity_seen()`만 따로 실행하는 파일(이미 적용됨) |
+| `supabase/2026-12-15-pass-start-on-first-use.sql` | 수강권 **1회 차감 시점부터 기간 시작**: `passes.duration_days`(유효기간 일)·`start_on_first_use` 칸, 첫 출석·노쇼 날짜로 시작일·만료일을 확정하는 `sync_pass_usage()`, 미사용 수강권을 만료로 보지 않는 `get_my_overview()`·`book_slot()`·`admin_book_private()`, 유효기간(일)을 함께 저장하는 `admin_save_pass()`를 담은 파일(이미 적용됨) |
 | `manifest.webmanifest` · `sw.js` · `icons/` | 홈 화면에 앱처럼 설치하기(PWA) |
 | `README.md` | 이 문서 |
 

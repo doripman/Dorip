@@ -255,14 +255,30 @@ create table if not exists public.passes (
   used_sessions  integer not null default 0 check (used_sessions >= 0),
   started_on     date not null default ((now() at time zone 'Asia/Seoul')::date),
   expires_on     date not null,
+  -- 유효기간(일) = 만료일 - 시작일. 첫 수업 출석으로 시작일이 잡힐 때 만료일을 다시 계산하는 값입니다(2026-12-15).
+  duration_days  integer,
+  -- true 이면 아직 한 번도 차감되지 않은 동안은 기간이 확정되지 않고,
+  -- 첫 수업(출석·노쇼)으로 1회 차감되는 날을 시작일로 잡아 만료일을 다시 계산합니다.
+  start_on_first_use boolean not null default true,
   active         boolean not null default true,
   note           text,
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now()
 );
 
+-- 이미 만들어 둔 DB에도 칸을 더합니다 (여러 번 실행해도 안전)
+alter table public.passes add column if not exists duration_days integer;
+alter table public.passes add column if not exists start_on_first_use boolean not null default true;
+
+-- 예전 수강권은 지금 기간을 유효기간(일)로 채워 둡니다.
+update public.passes
+   set duration_days = greatest(1, (expires_on - started_on))
+ where duration_days is null;
+
 comment on table  public.passes is '회원 수강권';
 comment on column public.passes.used_sessions is '출석 + 노쇼로 차감된 회차. 예약만 된 회차는 여기에 들어가지 않습니다.';
+comment on column public.passes.duration_days is '유효기간(일) = 만료일 - 시작일. 첫 차감 시 만료일을 다시 계산하는 기준입니다.';
+comment on column public.passes.start_on_first_use is 'true 면 미사용 동안 기간이 확정되지 않고, 첫 수업(출석·노쇼) 날짜로 시작일·만료일을 다시 잡습니다.';
 
 create index if not exists passes_user_idx on public.passes (user_id, expires_on desc);
 
@@ -628,6 +644,7 @@ as $$
 declare
   v_was_counted boolean := false;
   v_is_counted  boolean := false;
+  v_pass        public.passes%rowtype;
 begin
   if tg_op = 'UPDATE' then
     v_was_counted := (old.status in ('attended', 'noshow'));
@@ -638,9 +655,34 @@ begin
     return new;
   end if;
 
+  -- 수강권 행을 잠그고 지금 값을 읽습니다 (같은 수강권에 두 건이 동시에 들어와도 기간이 두 번 밀리지 않게).
+  select * into v_pass from public.passes where id = new.pass_id for update;
+  if v_pass.id is null then
+    return new;
+  end if;
+
+  -- 첫 차감(0 → 1)이고 '첫 수업 출석 시 시작' 수강권이면
+  --   이 수업 날짜를 시작일로, 시작일 + 유효기간(일)을 만료일로 확정합니다 (2026-12-15).
+  --   출석을 잘못 눌러 예약으로 되돌리면 used_sessions 가 다시 0 이 되고,
+  --   다음에 처음 차감되는 날짜로 다시 잡힙니다 (duration_days 는 그대로 두므로 유지됩니다).
+  if v_is_counted
+     and coalesce(v_pass.used_sessions, 0) = 0
+     and v_pass.start_on_first_use
+     and new.slot_date is not null then
+    update public.passes
+       set used_sessions = 1,
+           started_on    = new.slot_date,
+           expires_on    = new.slot_date
+                           + coalesce(nullif(v_pass.duration_days, 0),
+                                      greatest(1, (v_pass.expires_on - v_pass.started_on)))
+     where id = v_pass.id;
+    return new;
+  end if;
+
   update public.passes
-     set used_sessions = greatest(0, used_sessions + case when v_is_counted then 1 else -1 end)
-   where id = new.pass_id;
+     set used_sessions = greatest(0, coalesce(v_pass.used_sessions, 0)
+                                     + case when v_is_counted then 1 else -1 end)
+   where id = v_pass.id;
 
   return new;
 end;
@@ -737,12 +779,23 @@ begin
                'remaining', greatest(pa.total_sessions - pa.used_sessions - coalesce(b.booked, 0), 0),
                'started_on', pa.started_on,
                'expires_on', pa.expires_on,
+               -- 유효기간(일) — 미사용이면 '첫 수업 출석 시 시작 (유효기간 OO일)'로 안내합니다 (2026-12-15)
+               'duration_days', pa.duration_days,
+               'start_on_first_use', pa.start_on_first_use,
+               -- 아직 한 번도 차감되지 않아 시작일·만료일이 확정되지 않은 수강권
+               'not_started', (pa.used_sessions = 0 and pa.start_on_first_use),
                'active', pa.active,
-               'expired', (pa.expires_on < v_today),
-               'usable', (pa.active and pa.expires_on >= v_today
+               -- 미사용 '첫 수업 시 시작' 수강권은 첫 차감 날짜로 기간이 잡히므로, 지금 만료일로 막지 않습니다.
+               'expired', (pa.expires_on < v_today
+                           and not (pa.used_sessions = 0 and pa.start_on_first_use)),
+               'usable', (pa.active
+                          and (pa.expires_on >= v_today
+                               or (pa.used_sessions = 0 and pa.start_on_first_use))
                           and (pa.total_sessions - pa.used_sessions - coalesce(b.booked, 0)) > 0),
                'note', pa.note
-             ) order by (pa.expires_on >= v_today and pa.active) desc, ps.sort_order, pa.expires_on desc)
+             ) order by (pa.active and (pa.expires_on >= v_today
+                                        or (pa.used_sessions = 0 and pa.start_on_first_use))) desc,
+                        ps.sort_order, pa.expires_on desc)
         from public.passes pa
         join public.program_settings ps on ps.program_type = pa.program_type
         left join lateral (
@@ -1095,6 +1148,7 @@ begin
 
   if not v_admin_free then
     -- 수강권 고르기 (지정하지 않으면 만료가 가까운 것부터)
+    --   미사용 '첫 수업 시 시작' 수강권은 첫 차감 날짜로 기간이 잡히므로 만료일로 막지 않습니다 (2026-12-15).
     if p_pass_id is not null then
       select * into v_pass
         from public.passes
@@ -1105,7 +1159,8 @@ begin
        where pa.user_id = v_target
          and pa.program_type = p_program_type
          and pa.active
-         and pa.expires_on >= p_date
+         and (pa.expires_on >= p_date
+              or (pa.used_sessions = 0 and pa.start_on_first_use))
          and (pa.total_sessions - pa.used_sessions - coalesce((
                 select count(*)::integer from public.reservations r
                  where r.pass_id = pa.id and r.status = 'booked'), 0)) > 0
@@ -1122,12 +1177,15 @@ begin
     if not v_pass.active then
       return jsonb_build_object('ok', false, 'code', 'pass_inactive', 'message', '정지된 수강권입니다.');
     end if;
-    if v_pass.expires_on < v_today then
-      return jsonb_build_object('ok', false, 'code', 'pass_expired', 'message', '유효기간이 지난 수강권입니다.');
-    end if;
-    if p_date > v_pass.expires_on then
-      return jsonb_build_object('ok', false, 'code', 'pass_expired_on_date',
-        'message', '예약하려는 날짜가 수강권 만료일을 지났습니다.');
+    -- 미사용 '첫 수업 시 시작' 수강권은 아직 기간이 확정되지 않은 상태입니다.
+    if not (coalesce(v_pass.used_sessions, 0) = 0 and v_pass.start_on_first_use) then
+      if v_pass.expires_on < v_today then
+        return jsonb_build_object('ok', false, 'code', 'pass_expired', 'message', '유효기간이 지난 수강권입니다.');
+      end if;
+      if p_date > v_pass.expires_on then
+        return jsonb_build_object('ok', false, 'code', 'pass_expired_on_date',
+          'message', '예약하려는 날짜가 수강권 만료일을 지났습니다.');
+      end if;
     end if;
 
     -- 같은 수강권으로 예약이 동시에 여러 건 들어와도 회차를 넘기지 않도록,
@@ -1475,9 +1533,11 @@ begin
 
   if p_pass_id is null then
     insert into public.passes
-      (user_id, program_type, total_sessions, used_sessions, started_on, expires_on, active, note)
+      (user_id, program_type, total_sessions, used_sessions, started_on, expires_on,
+       duration_days, active, note)
     values
       (p_user_id, p_program_type, p_total, least(p_used, p_total), p_started_on, p_expires_on,
+       greatest(1, (p_expires_on - p_started_on)),
        coalesce(p_active, true), nullif(trim(coalesce(p_note, '')), ''))
     returning id into v_id;
   else
@@ -1488,6 +1548,8 @@ begin
            used_sessions  = least(p_used, p_total),
            started_on     = p_started_on,
            expires_on     = p_expires_on,
+           -- 유효기간(일) — 미사용이면 첫 수업 출석일에 이 일수로 만료일을 다시 잡습니다 (2026-12-15)
+           duration_days  = greatest(1, (p_expires_on - p_started_on)),
            active         = coalesce(p_active, true),
            note           = nullif(trim(coalesce(p_note, '')), '')
      where id = p_pass_id
@@ -1628,12 +1690,15 @@ begin
     if not v_pass.active then
       return jsonb_build_object('ok', false, 'code', 'pass_inactive', 'message', '정지된 수강권입니다.');
     end if;
-    if v_pass.expires_on < public.kst_today() then
-      return jsonb_build_object('ok', false, 'code', 'pass_expired', 'message', '유효기간이 지난 수강권입니다.');
-    end if;
-    if p_date > v_pass.expires_on then
-      return jsonb_build_object('ok', false, 'code', 'pass_expired_on_date',
-        'message', '예약하려는 날짜가 수강권 만료일을 지났습니다.');
+    -- 미사용 '첫 수업 시 시작' 수강권은 첫 차감 날짜로 기간이 잡히므로 만료일로 막지 않습니다 (2026-12-15).
+    if not (coalesce(v_pass.used_sessions, 0) = 0 and v_pass.start_on_first_use) then
+      if v_pass.expires_on < public.kst_today() then
+        return jsonb_build_object('ok', false, 'code', 'pass_expired', 'message', '유효기간이 지난 수강권입니다.');
+      end if;
+      if p_date > v_pass.expires_on then
+        return jsonb_build_object('ok', false, 'code', 'pass_expired_on_date',
+          'message', '예약하려는 날짜가 수강권 만료일을 지났습니다.');
+      end if;
     end if;
   else
     select * into v_pass
@@ -1641,7 +1706,8 @@ begin
      where pa.user_id = p_user_id
        and pa.program_type = 'private'
        and pa.active
-       and pa.expires_on >= p_date
+       and (pa.expires_on >= p_date
+            or (pa.used_sessions = 0 and pa.start_on_first_use))
        and (pa.total_sessions - pa.used_sessions - coalesce((
               select count(*)::integer from public.reservations r
                where r.pass_id = pa.id and r.status = 'booked'), 0)) > 0
