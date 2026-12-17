@@ -4286,6 +4286,31 @@
     }
   }
 
+  /* ------------------------------------------------------------ 앱 아이콘 배지 */
+  /* 홈 화면 앱 아이콘의 알림 배지를 지웁니다. 앱을 열었을 때·화면으로 돌아왔을 때·
+     창이 다시 활성화됐을 때 실행합니다. 서비스 워커에도 알려 누적 수를 0으로 맞춥니다. */
+  function clearAppBadge() {
+    try {
+      if ('clearAppBadge' in navigator) Promise.resolve(navigator.clearAppBadge()).catch(() => {});
+    } catch (err) { /* 배지 미지원 */ }
+    try {
+      const send = (sw) => { if (sw) sw.postMessage({ type: 'CLEAR_BADGE' }); };
+      if (navigator.serviceWorker) {
+        if (navigator.serviceWorker.controller) send(navigator.serviceWorker.controller);
+        else navigator.serviceWorker.ready.then((reg) => send(reg.active)).catch(() => {});
+      }
+    } catch (err) { /* 무시 */ }
+  }
+
+  function initAppBadge() {
+    if (!('clearAppBadge' in navigator) && !('serviceWorker' in navigator)) return;
+    clearAppBadge();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') clearAppBadge();
+    });
+    window.addEventListener('focus', clearAppBadge);
+  }
+
   /* ---------------------------------------------------------------- 모바일 키보드 */
   /* 아이폰(사파리·홈 화면 앱)은 가상 키보드가 올라와도 레이아웃 화면 높이가 줄지 않습니다.
      그래서 화면 아래에 고정된 하단 시트(.sheet)가 키보드 뒤로 깔려 보이지 않습니다.
@@ -4455,6 +4480,7 @@
     initAuthForms();
     initEvents();
     initPush();
+    initAppBadge();
     initSessionKeepAlive();
     initBlockPanel();
     initSupabase();
