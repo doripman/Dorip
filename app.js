@@ -1747,6 +1747,26 @@
     if (state.adminError) toast(state.adminError);
   }
 
+  /* 브레이크 타임 13:00~17:00 — 예약 현황을 오전·오후로 나누는 기준 시(hour) */
+  const BREAK_START_HOUR = 13;
+
+  /* 하루치 슬롯에서 실제 예약만 모읍니다(취소 제외).
+     120분 수업·연속 시간 칸처럼 같은 예약이 여러 슬롯에 걸쳐 있어도 한 번만 셉니다. */
+  function dayActiveReservations(slots) {
+    const seen = {};
+    const list = [];
+    (slots || []).forEach((s) => {
+      ((s && s.reservations) || []).forEach((r) => {
+        if (!r || r.status === 'canceled' || r.status === 'cancelled') return;
+        const id = String(r.id);
+        if (seen[id]) return;
+        seen[id] = true;
+        list.push(r);
+      });
+    });
+    return list;
+  }
+
   function renderAdminDay() {
     const list = $('#adminSlotList');
     const empty = $('#adminSlotEmpty');
@@ -1775,10 +1795,20 @@
     if (blockNote) {
       blockNote.textContent = blockedAll ? '전체 예약이 차단되어 있습니다.' : '';
     }
+    const dayRes = dayActiveReservations(slots);
+    const morningRes = dayRes.filter((r) => (Number(r.start_hour) || 0) < BREAK_START_HOUR);
+    const afternoonRes = dayRes.filter((r) => (Number(r.start_hour) || 0) >= BREAK_START_HOUR);
+    const totalCount = dayRes.length;
+    const totalBadge = ' <span class="day-total-badge">총 예약 <b>' + totalCount + '</b>명' +
+      (totalCount
+        ? ' <span class="day-total-split">(오전 ' + morningRes.length + ' · 오후 ' + afternoonRes.length + ')</span>'
+        : '') +
+      '</span>';
     if (summary) {
       summary.innerHTML = fmtLong(day.date) + ' · <strong>' + slots.length + '타임</strong>' +
         (day.version_label ? ' · ' + escapeHtml(day.version_label) + ' 시간표' : '') +
-        (blockedAll ? ' · <span class="day-summary-block">전체 차단</span>' : '');
+        (blockedAll ? ' · <span class="day-summary-block">전체 차단</span>' : '') +
+        totalBadge;
     }
 
     if (!slots.length) {
@@ -1788,7 +1818,7 @@
     }
     if (empty) empty.hidden = true;
 
-    list.innerHTML = slots.map((s) => {
+    const slotCardHtml = (s) => {
       const people = (s.reservations || []).map((r) => {
         // 1:1 수업은 10:30처럼 분 단위로 시작할 수 있습니다.
         const rStart = resStartMin(r);
@@ -1849,7 +1879,28 @@
           '</div>' +
         '</div>' + people +
       '</div>';
-    }).join('');
+    };
+
+    const morningSlots = slots.filter((s) => (Number(s.start_hour) || 0) < BREAK_START_HOUR);
+    const afternoonSlots = slots.filter((s) => (Number(s.start_hour) || 0) >= BREAK_START_HOUR);
+    const sectionHead = (title, count) =>
+      '<div class="slot-section-head">' +
+        '<span class="slot-section-title">' + title + ' · <b>' + count + '</b>명</span>' +
+      '</div>';
+    const parts = [];
+    if (morningSlots.length) {
+      parts.push(sectionHead('오전', morningRes.length));
+      parts.push(morningSlots.map(slotCardHtml).join(''));
+    }
+    if (morningSlots.length && afternoonSlots.length) {
+      parts.push('<div class="slot-break" role="separator" aria-label="브레이크 타임 13시부터 17시">' +
+        '<span>브레이크 타임 (13:00~17:00)</span></div>');
+    }
+    if (afternoonSlots.length) {
+      parts.push(sectionHead('오후', afternoonRes.length));
+      parts.push(afternoonSlots.map(slotCardHtml).join(''));
+    }
+    list.innerHTML = parts.join('');
   }
 
   /* ---- 예약 차단 ---- */
