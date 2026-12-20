@@ -41,7 +41,7 @@
   };
 
   /* 관리 회원 필터 버튼 요약에 쓰는 짧은 이름 */
-  const MEMBER_STATUS_LABEL = { all: '전체', active: '활성', inactive: '비활성' };
+  const MEMBER_STATUS_LABEL = { all: '전체', active: '활성', ended: '종료', none: '수강권 없음' };
   const MEMBER_PROGRAM_LABEL = { all: '전체', '60': '60분', '120': '120분', yoga: '요가', private: '1:1', free: '자율' };
 
   /* 훈련 기록 — 한 페이지에 5개씩, 기본은 접힌 채로 */
@@ -2343,18 +2343,24 @@
     return program === 'all' ? ps : ps.filter((p) => p.program_type === program);
   }
 
-  /* 훈련 분류 × 수강권 상태 교차 필터 */
+  /* 훈련 분류 × 수강권 상태 교차 필터
+     활성 = 쓸 수 있는 수강권이 1개 이상 / 종료 = 수강권은 있으나 쓸 수 있는 것이 없음 /
+     수강권 없음 = 등록된 수강권이 0건(전체 분류일 때만 해당, 훈련 분류를 고르면 0명) */
   function memberMatchesFilters(member, status, program, today) {
+    if (isAdmin(member)) return false;
     const ps = memberPassesFor(member.id, program);
     const anyActive = ps.some((p) => isPassActive(p, today));
     if (program === 'all') {
       if (status === 'active') return anyActive;
-      if (status === 'inactive') return !anyActive;
+      if (status === 'ended') return ps.length > 0 && !anyActive;
+      if (status === 'none') return ps.length === 0;
       return true;
     }
+    if (status === 'none') return false;
     if (status === 'all') return ps.length > 0;
     if (status === 'active') return anyActive;
-    return ps.length > 0 && !anyActive;
+    if (status === 'ended') return ps.length > 0 && !anyActive;
+    return true;
   }
 
   function paintMemberFilterButtons(members, today) {
@@ -2382,7 +2388,7 @@
 
   function setMemberFilter(kind, value) {
     if (kind === 'status') {
-      state.memberStatusFilter = ['all', 'active', 'inactive'].indexOf(value) === -1 ? 'all' : value;
+      state.memberStatusFilter = ['all', 'active', 'ended', 'none'].indexOf(value) === -1 ? 'all' : value;
     } else {
       state.memberProgramFilter = ['all', '60', '120', 'yoga', 'private', 'free'].indexOf(value) === -1 ? 'all' : value;
     }
@@ -2456,7 +2462,8 @@
     const empty = $('#memberEmpty');
     const filterEmpty = $('#memberFilterEmpty');
     if (!list) return;
-    const members = state.adminMembers || [];
+    /* 관리자 계정은 회원 목록·카운트에서 뺍니다 (다른 관리자 기능은 state.adminMembers 전체를 그대로 씁니다) */
+    const members = (state.adminMembers || []).filter((m) => !isAdmin(m));
     const count = $('#memberCount');
 
     if (!members.length) {
@@ -2472,7 +2479,7 @@
     paintMemberFilterToggle(false);
 
     const today = (state.overview && state.overview.today) || toIso(new Date());
-    if (['all', 'active', 'inactive'].indexOf(state.memberStatusFilter) === -1) state.memberStatusFilter = 'all';
+    if (['all', 'active', 'ended', 'none'].indexOf(state.memberStatusFilter) === -1) state.memberStatusFilter = 'all';
     if (['all', '60', '120', 'yoga', 'private', 'free'].indexOf(state.memberProgramFilter) === -1) state.memberProgramFilter = 'all';
     const status = state.memberStatusFilter;
     const program = state.memberProgramFilter;
@@ -2480,8 +2487,7 @@
     paintMemberFilterButtons(members, today);
 
     const shown = members.filter((m) => memberMatchesFilters(m, status, program, today));
-    const filtering = status !== 'all' || program !== 'all';
-    if (count) count.textContent = filtering ? shown.length + ' / ' + members.length : String(members.length);
+    if (count) count.textContent = String(members.length);
     if (filterEmpty) filterEmpty.hidden = shown.length > 0;
     if (!shown.length) {
       list.innerHTML = '';
