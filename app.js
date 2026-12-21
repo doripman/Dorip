@@ -1377,7 +1377,9 @@
     if (!upcoming || !history) return;
 
     const today = (state.overview && state.overview.today) || null;
-    const res = (state.overview && state.overview.reservations) || [];
+    /* 회원의 '내 예약' 목록에는 수강권이 연결된 예약만 보여 줍니다.
+       관리자가 수강권 없이 임의로 넣은 예약(pass_id null)은 회원 화면에 띄우지 않습니다. */
+    const res = ((state.overview && state.overview.reservations) || []).filter((r) => !!r.pass_id);
 
     const up = res.filter((r) => r.status === 'booked' && (!today || r.slot_date >= today))
       .sort((a, b) => (a.slot_date + a.start_hour).localeCompare(b.slot_date + b.start_hour));
