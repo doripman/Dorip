@@ -241,10 +241,12 @@
   function resDurationMin(r) {
     return Number(r.duration_minutes) || (Number(r.duration_hours) || 1) * 60;
   }
+  function resEndMin(r) {
+    return resStartMin(r) + resDurationMin(r);
+  }
   /* 예약 하나의 구간 — 일반 수업은 '10:00 – 11:00', 1:1은 '10:30 – 12:00' */
   function resRange(r) {
-    const s = resStartMin(r);
-    return mmText(s) + ' – ' + mmText(s + resDurationMin(r));
+    return mmText(resStartMin(r)) + ' – ' + mmText(resEndMin(r));
   }
   function dday(iso, today) {
     if (!iso || !today) return '';
@@ -1923,6 +1925,33 @@
     }
     if (empty) empty.hidden = true;
 
+    /* 그 날 1:1 예약(취소 제외) — private 칸의 reservations 에서 한 번만 모읍니다.
+       일반 시간표 칸의 '1:1 수업 있음 (~13:30)' 종료 시각을 읽는 데 씁니다. */
+    const privateResList = [];
+    const privateResSeen = {};
+    slots.forEach((s) => {
+      if (!s || s.slot_kind !== 'private') return;
+      ((s.reservations) || []).forEach((r) => {
+        if (!r || r.status === 'canceled' || r.status === 'cancelled') return;
+        const id = String(r.id);
+        if (privateResSeen[id]) return;
+        privateResSeen[id] = true;
+        privateResList.push(r);
+      });
+    });
+    const privateEndsForHour = (hour) => {
+      const hourStart = (Number(hour) || 0) * 60;
+      const hourEnd = hourStart + 60;
+      const ends = [];
+      privateResList.forEach((r) => {
+        if (resStartMin(r) < hourEnd && hourStart < resEndMin(r)) {
+          const t = mmText(resEndMin(r));
+          if (ends.indexOf(t) === -1) ends.push(t);
+        }
+      });
+      return ends;
+    };
+
     const slotCardHtml = (s) => {
       const people = (s.reservations || []).map((r) => {
         // 1:1 수업은 10:30처럼 분 단위로 시작할 수 있습니다.
@@ -1936,10 +1965,10 @@
         const carText = r.car_number ? ' · 차량 ' + escapeHtml(r.car_number) : '';
         const actions = statusActions(r);
         const timeMeta = isPrivateRes
-          ? (isStart ? ' · ' + resRange(r) : ' · 계속')
+          ? (isStart ? ' · ' + resRange(r) : ' · 계속 (~' + mmText(resEndMin(r)) + ')')
           : (isStart
               ? (resDurationMin(r) > 60 ? ' · ' + resRange(r) : '')   /* 자율 훈련·120분은 '17:00 – 19:00' */
-              : ' · ' + hh(r.start_hour) + '부터');
+              : ' · ' + hh(r.start_hour) + '부터' + (resDurationMin(r) > 60 ? ' (~' + mmText(resEndMin(r)) + ')' : ''));
         return '<div class="aperson">' +
           '<div class="ap-line">' +
             '<button class="ap-name ap-name-btn" type="button" data-member-pass="' + escapeHtml(r.user_id) + '"' +
@@ -1972,7 +2001,9 @@
         (blocked ? '차단 해제' : '예약 차단') + '</button>';
       const manualBtn = (isPrivate || privateTaken) ? '' :
         '<button class="btn-mini" type="button" data-manual-hour="' + s.start_hour + '">+ 예약</button>';
-      const progNote = (blocked ? ' · 차단' : '') + (privateTaken ? ' · 1:1 수업 있음' : '');
+      const privateEnds = privateTaken ? privateEndsForHour(s.start_hour) : [];
+      const progNote = (blocked ? ' · 차단' : '') +
+        (privateTaken ? ' · 1:1 수업 있음' + (privateEnds.length ? ' (~' + privateEnds.join(', ~') + ')' : '') : '');
       return '<div class="aslot' + (people ? '' : ' is-empty') + (blocked ? ' is-blocked' : '') +
           (isPrivate ? ' is-private' : '') + '">' +
         '<div class="aslot-head">' +
