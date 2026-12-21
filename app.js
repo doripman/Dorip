@@ -439,6 +439,7 @@
       tab: ['schedule', 'members', 'videos'].indexOf(p.tab) !== -1 ? p.tab : '',
       date: safeIsoDate(p.date),
       pending: p.filter === 'pending',
+      allMembers: p.filter === 'all',
       name: String(p.name || '').trim(),
       email: String(p.email || '').trim(),
       hour: null,
@@ -447,7 +448,7 @@
     };
     if (p.hour != null && p.hour !== '' && isFinite(Number(p.hour))) link.hour = Number(p.hour);
     if (p.minute != null && p.minute !== '' && isFinite(Number(p.minute))) link.minute = Number(p.minute);
-    if (link.pending) link.tab = 'members';
+    if (link.pending || link.allMembers) link.tab = 'members';
     if (!link.tab && link.date) link.tab = 'schedule';
     return link;
   }
@@ -456,7 +457,7 @@
   function applyAdminHashParams() {
     if (routeFromHash() !== 'admin') return false;
     const link = parseAdminDeepLink();
-    const has = !!(link.tab || link.date || link.pending || link.name || link.email || link.hour !== null);
+    const has = !!(link.tab || link.date || link.pending || link.allMembers || link.name || link.email || link.hour !== null);
     if (!has) return false;
     if (link.date) {
       state.adminDate = link.date;
@@ -470,6 +471,9 @@
       state.memberStatusFilter = 'pending';
       state.memberProgramFilter = 'all';
       state.memberFilterOpen = true;
+    } else if (link.allMembers) {
+      state.memberStatusFilter = 'all';
+      state.memberProgramFilter = 'all';
     }
     state.adminFocus = {
       date: link.date || state.adminDate || '',
@@ -477,7 +481,8 @@
       email: link.email,
       hour: link.hour,
       minute: link.minute,
-      pending: link.pending
+      pending: link.pending,
+      member: link.tab === 'members' || link.pending
     };
     return true;
   }
@@ -500,6 +505,7 @@
       return;
     }
     if (route !== state.route) navigate(route);
+    else if (route === 'my') navigate('my');   /* 이미 내 예약 화면이면 맨 위로 다시 보여 줍니다 */
   }
 
   function navigate(route, opts) {
@@ -2007,7 +2013,7 @@
      강조하고 그 자리로 스크롤합니다. */
   function applyAdminDayFocus(root) {
     const f = state.adminFocus;
-    if (!f || f.pending || !root) return;
+    if (!f || f.member || !root) return;
     if (f.date && state.adminDate !== f.date) return;
     let target = null;
     if (f.name) {
@@ -2724,7 +2730,7 @@
   /* 회원가입 알림에서 온 경우 — 그 신청자의 카드를 강조하고 그 자리로 스크롤합니다 */
   function applyMemberFocus(root) {
     const f = state.adminFocus;
-    if (!f || !f.pending || !root) return;
+    if (!f || !f.member || !root) return;
     const rows = $$('.member-row', root);
     if (!rows.length) return;
     let target = null;
@@ -2740,7 +2746,7 @@
         return nm && nm.textContent.indexOf(f.name) === 0;
       }) || null;
     }
-    if (!target && rows.length === 1) target = rows[0];
+    if (!target && f.pending && rows.length === 1) target = rows[0];
     if (!target) return;
     state.adminFocus = null;
     target.classList.add('is-focus');
@@ -3306,6 +3312,79 @@
     return base;
   }
 
+  /* 활동 알림 항목을 눌렀을 때 이동할 주소.
+     관리자 로그(event_type)에 따라 그 날짜의 예약 현황 / 회원 탭 / 차단 날짜로 보내고,
+     회원 '내 알림'(kind)은 내 예약 화면으로 보냅니다. */
+  function activityRouteOf(item) {
+    if (!item) return '';
+    if (item.kind) return './#/my';
+    const ev = String(item.event_type || '');
+    const m = (item.metadata && typeof item.metadata === 'object') ? item.metadata : {};
+    const q = new URLSearchParams();
+    const add = (key, value) => {
+      if (value === null || value === undefined || value === '') return;
+      q.set(key, String(value));
+    };
+    const num = (value) => {
+      if (value === null || value === undefined || value === '') return '';
+      return isFinite(Number(value)) ? Number(value) : '';
+    };
+    const emailIn = (value) => {
+      const s = String(value || '').trim();
+      return s.indexOf('@') !== -1 ? s : '';
+    };
+
+    /* 예약·대리예약·취소·출결·복구 — 그 날짜 예약 현황에서 예약자(없으면 시간대) 강조 */
+    if (ev.indexOf('reservation_') === 0) {
+      add('tab', 'schedule');
+      add('date', safeIsoDate(m.slot_date));
+      add('hour', num(m.start_hour));
+      add('minute', num(m.start_minute));
+      add('name', item.target_name || '');
+      add('event', m.status === 'canceled' ? 'canceled' : (m.status || ''));
+      return './#/admin?' + q.toString();
+    }
+
+    /* 회원가입 신청 — 회원 탭 승인 대기 필터에서 신청자 강조 */
+    if (ev === 'signup') {
+      add('tab', 'members');
+      add('filter', 'pending');
+      add('name', item.target_name || '');
+      add('email', emailIn(item.detail));
+      return './#/admin?' + q.toString();
+    }
+
+    /* 승인·승인해제·회원삭제·수강권삭제 — 회원 탭 전체 목록에서 해당 회원 강조 */
+    if (ev === 'member_approved' || ev === 'member_unapproved' || ev === 'member_deleted' || ev === 'pass_deleted') {
+      add('tab', 'members');
+      add('filter', 'all');
+      add('name', item.target_name || '');
+      add('email', ev === 'member_deleted' ? emailIn(m.email) : emailIn(item.detail));
+      return './#/admin?' + q.toString();
+    }
+
+    /* 예약 차단·해제 — 그 날짜의 예약 현황(시간 지정 차단이면 그 시간대 칸) */
+    if (ev === 'slot_blocked' || ev === 'slot_unblocked') {
+      add('tab', 'schedule');
+      add('date', safeIsoDate(m.block_date));
+      add('hour', num(m.hour));
+      return './#/admin?' + q.toString();
+    }
+
+    return './#/admin';
+  }
+
+  /* 활동 알림 목록의 항목을 눌렀을 때 — 시트를 닫고 해당 화면으로 바로 이동합니다. */
+  function openActivityItem(id) {
+    const item = (state.activity || []).find((it) => String(it.id) === String(id));
+    if (!item) return;
+    const route = activityRouteOf(item);
+    if (!route) return;
+    const dlg = $('#activitySheet');
+    if (dlg && dlg.open) dlg.close();
+    openNotificationRoute(route);
+  }
+
   /* 한국 시간 기준 MM.DD HH:mm */
   function activityStamp(iso) {
     const d = new Date(iso);
@@ -3477,15 +3556,24 @@
       const ev = activityEventOf(item);
       const isNew = !seenMs || new Date(item.created_at).getTime() > seenMs;
       const rel = activityAgo(item.created_at);
-      return '<li class="activity-item is-' + ev.tone + (isNew ? ' is-new' : '') + '">' +
+      const route = activityRouteOf(item);
+      const id = item && item.id != null ? String(item.id) : '';
+      const inner =
           '<span class="activity-badge is-' + ev.tone + '">' + escapeHtml(ev.label) + '</span>' +
-          '<div class="activity-body">' +
-            '<p class="activity-summary">' + escapeHtml(item.summary || '') + '</p>' +
-            (item.detail ? '<p class="activity-detail">' + escapeHtml(item.detail) + '</p>' : '') +
-            '<p class="activity-time"><span class="activity-abs">' + escapeHtml(activityStamp(item.created_at)) + '</span>' +
+          '<span class="activity-body">' +
+            '<span class="activity-summary">' + escapeHtml(item.summary || '') + '</span>' +
+            (item.detail ? '<span class="activity-detail">' + escapeHtml(item.detail) + '</span>' : '') +
+            '<span class="activity-time"><span class="activity-abs">' + escapeHtml(activityStamp(item.created_at)) + '</span>' +
               (rel ? '<span class="activity-rel">' + escapeHtml(rel) + '</span>' : '') +
-            '</p>' +
-          '</div>' +
+            '</span>' +
+          '</span>';
+      const cls = 'activity-item is-' + ev.tone + (isNew ? ' is-new' : '');
+      if (!route || !id) return '<li class="' + cls + '">' + inner + '</li>';
+      return '<li class="' + cls + ' is-clickable">' +
+          '<button class="activity-hit" type="button" data-activity-id="' + escapeHtml(id) + '">' +
+            inner +
+            '<span class="activity-go" aria-hidden="true">›</span>' +
+          '</button>' +
         '</li>';
     }).join('');
 
@@ -3955,6 +4043,9 @@
 
       const actFilter = t.closest('[data-activity-filter]');
       if (actFilter) { setActivityFilter(actFilter.getAttribute('data-activity-filter')); return; }
+
+      const actItem = t.closest('[data-activity-id]');
+      if (actItem) { openActivityItem(actItem.getAttribute('data-activity-id')); return; }
 
       const memberStatusChip = t.closest('[data-member-status]');
       if (memberStatusChip) { setMemberFilter('status', memberStatusChip.getAttribute('data-member-status')); return; }

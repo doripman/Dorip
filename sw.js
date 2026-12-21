@@ -2,7 +2,7 @@
    홈 화면에 앱처럼 설치되게 하고, 관리자에게 예약·취소 알림을 띄웁니다.
    캐시를 두지 않고 그때그때 받아오므로, 사이트를 고치면 바로 반영됩니다. */
 
-const SW_VERSION = 'dorip-sw-v77';
+const SW_VERSION = 'dorip-sw-v78';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -163,17 +163,25 @@ self.addEventListener('notificationclick', (event) => {
       await badgeReset();
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of windows) {
-        if (client.url && client.url.indexOf(scope) === 0) {
-          /* 열려 있는 앱 화면에 목적지 주소를 알려 줍니다(이미 그 주소여도 화면이 탭·날짜를 바꿉니다). */
-          try { client.postMessage({ type: 'dorip:notification-route', url: target }); } catch (err) { /* 무시 */ }
-          /* 주소가 다를 때만 이동합니다. 같은 주소면 새로고침 없이 화면만 바뀝니다. */
-          if (client.url !== target) {
-            try {
-              if ('navigate' in client) await client.navigate(target);
-            } catch (err) { /* 이동이 막히면 포커스만 */ }
+        if (!client.url || client.url.indexOf(scope) !== 0) continue;
+        /* 1) 먼저 열린 창을 앞으로 가져옵니다. iOS 홈 화면 앱은 focus() 가 없거나 실패할 수 있어
+              결과를 기다리지 않고 try/catch 로 감쌉니다(실패해도 아래 이동은 계속합니다). */
+        let focusDone = null;
+        try {
+          if (typeof client.focus === 'function') {
+            focusDone = Promise.resolve(client.focus()).catch(() => {});
           }
-          if ('focus' in client) return client.focus();
+        } catch (err) { focusDone = null; }
+        /* 2) 열려 있는 앱 화면에 목적지 주소를 알려 줍니다(이미 그 주소여도 화면이 탭·날짜를 바꿉니다). */
+        try { client.postMessage({ type: 'dorip:notification-route', url: target }); } catch (err) { /* 무시 */ }
+        /* 3) 주소가 다를 때만 이동합니다. 같은 주소면 새로고침 없이 화면만 바뀝니다. */
+        if (client.url !== target) {
+          try {
+            if (typeof client.navigate === 'function') await client.navigate(target);
+          } catch (err) { /* 이동이 막히면 포커스만 */ }
         }
+        if (focusDone) { try { await focusDone; } catch (err) { /* 무시 */ } }
+        return undefined;
       }
       if (self.clients.openWindow) return self.clients.openWindow(target);
       return undefined;
