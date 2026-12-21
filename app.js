@@ -4511,6 +4511,177 @@
     });
   }
 
+  /* ---------------------------------------------------------------- 당겨서 새로고침 */
+  /* 홈 화면 앱(PWA)·모바일 사파리에서 화면 맨 위를 손가락으로 충분히 당기면
+     페이지를 새로고침합니다. 살짝 스치는 제스처로 발동하지 않도록
+     인디케이터가 88px(손가락 이동 약 160px) 이상 내려왔을 때만 발동합니다. */
+  function initPullToRefresh() {
+    const ind = $('#ptrIndicator');
+    if (!ind) return;
+    const icon = $('#ptrIcon');
+    const label = $('#ptrLabel');
+
+    const THRESHOLD = 88;   /* 발동 기준 표시 거리(px) */
+    const MAX_PULL = 120;   /* 최대 표시 당김(px) */
+    const DAMPING = 0.55;   /* 손가락 이동 대비 표시 비율 — 충분히 당겨야 발동 */
+    const HOLD_Y = 58;      /* 새로고침 중 인디케이터가 머무는 위치(px) */
+
+    let tracking = false;   /* 손가락을 누르고 추적 중 */
+    let pulling = false;    /* 최상단에서 아래로 당김 확정 */
+    let refreshing = false;
+    let startX = 0;
+    let startY = 0;
+    let pull = 0;
+    let armed = false;
+
+    function atTop() {
+      return (window.scrollY || window.pageYOffset || 0) <= 0 &&
+        (document.documentElement.scrollTop || 0) <= 0 &&
+        (document.body.scrollTop || 0) <= 0;
+    }
+
+    /* 모달·하단 시트·키보드 입력 중에는 동작하지 않습니다 */
+    function blocked() {
+      if (document.querySelector('dialog[open]')) return true;
+      if (document.body.classList.contains('kbd-open')) return true;
+      return false;
+    }
+
+    function inEditable(target) {
+      return !!(target && target.closest &&
+        target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
+    }
+
+    /* 손가락이 닿은 곳 위쪽에 이미 내려가 있는 내부 스크롤 상자가 있으면 막습니다 */
+    function inScrolledBox(target) {
+      let el = target && target.nodeType === 1 ? target : (target && target.parentElement);
+      while (el && el !== document.body && el !== document.documentElement) {
+        if (el.scrollHeight > el.clientHeight + 2 && el.scrollTop > 0) {
+          const oy = window.getComputedStyle(el).overflowY;
+          if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') return true;
+        }
+        el = el.parentElement;
+      }
+      return false;
+    }
+
+    function setArmedState(on) {
+      armed = on;
+      ind.classList.toggle('is-armed', on);
+      if (icon) icon.textContent = on ? '↻' : '↓';
+      if (label) label.textContent = on ? '놓으면 새로고침' : '당겨서 새로고침';
+    }
+
+    function render() {
+      const p = Math.max(0, Math.min(MAX_PULL, pull));
+      ind.style.setProperty('--ptr-pull', p.toFixed(1) + 'px');
+      /* 40px 정도 당기면 인디케이터가 또렷하게 보입니다 */
+      ind.style.opacity = refreshing ? '1' : String(Math.min(1, p / 40));
+      if (!refreshing) setArmedState(p >= THRESHOLD);
+    }
+
+    function reset(animate) {
+      ind.classList.toggle('is-animating', animate !== false);
+      ind.classList.remove('is-armed', 'is-refreshing');
+      armed = false;
+      pull = 0;
+      if (icon) icon.textContent = '↓';
+      if (label) label.textContent = '당겨서 새로고침';
+      ind.style.setProperty('--ptr-pull', '0px');
+      ind.style.opacity = '0';
+    }
+
+    function startRefresh() {
+      if (refreshing) return;
+      refreshing = true;
+      armed = false;
+      pull = HOLD_Y;
+      ind.classList.remove('is-armed');
+      ind.classList.add('is-animating', 'is-refreshing');
+      if (icon) icon.textContent = '↻';
+      if (label) label.textContent = '새로고침 중…';
+      ind.style.setProperty('--ptr-pull', HOLD_Y + 'px');
+      ind.style.opacity = '1';
+      /* 문구가 보이도록 잠시 머문 뒤 새로고침합니다 */
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 360);
+    }
+
+    function onStart(ev) {
+      if (refreshing) return;
+      if (!ev.touches || ev.touches.length !== 1) { tracking = false; pulling = false; return; }
+      if (!atTop() || blocked() || inEditable(ev.target) || inScrolledBox(ev.target)) {
+        tracking = false;
+        pulling = false;
+        return;
+      }
+      tracking = true;
+      pulling = false;
+      armed = false;
+      startX = ev.touches[0].clientX;
+      startY = ev.touches[0].clientY;
+      pull = 0;
+    }
+
+    function onMove(ev) {
+      if (!tracking || refreshing) return;
+      if (ev.touches && ev.touches.length > 1) {
+        tracking = false;
+        pulling = false;
+        reset(true);
+        return;
+      }
+      const t = ev.touches && ev.touches[0];
+      if (!t) return;
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+
+      if (!pulling) {
+        /* 가로로 더 움직이면(칩 가로 스크롤 등) 당겨서 새로고침을 포기합니다 */
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { tracking = false; return; }
+        if (dy < -6) { tracking = false; return; }   /* 위로 밀면 평소처럼 스크롤 */
+        if (dy < 8) return;                          /* 아직 방향이 정해지지 않음 */
+        if (!atTop() || blocked()) { tracking = false; return; }
+        pulling = true;
+        ind.classList.remove('is-animating');
+        if (ev.cancelable) ev.preventDefault();
+      }
+
+      if (!atTop()) {
+        tracking = false;
+        pulling = false;
+        reset(true);
+        return;
+      }
+      if (dy <= 0) {
+        pull = 0;
+        render();
+        if (dy < -6) { tracking = false; pulling = false; reset(true); }
+        return;
+      }
+      pull = Math.min(MAX_PULL, dy * DAMPING);
+      if (ev.cancelable) ev.preventDefault();
+      render();
+    }
+
+    function onEnd() {
+      if (!tracking && !pulling) return;
+      const wasPulling = pulling;
+      const reached = pull >= THRESHOLD;
+      tracking = false;
+      pulling = false;
+      if (!wasPulling) return;
+      if (reached) startRefresh();
+      else reset(true);
+    }
+
+    window.addEventListener('touchstart', onStart, { passive: true });
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('touchend', onEnd, { passive: true });
+    window.addEventListener('touchcancel', onEnd, { passive: true });
+  }
+
   /* ---------------------------------------------------------------- 시작 */
   function renderAll() {
     syncHeroBook();
@@ -4532,6 +4703,7 @@
     initSiteCopy();
     initContactGuard();
     initKeyboardAware();
+    initPullToRefresh();
     initConfirm();
     initSheets();
     initAuthForms();

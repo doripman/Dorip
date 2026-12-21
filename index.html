@@ -25,10 +25,16 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/DAEAM_LEE_TAE_JOON.woff2" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="styles.css?v=52" />
+<link rel="stylesheet" href="styles.css?v=53" />
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
+
+<!-- 당겨서 새로고침: 최상단에서 충분히 당기면 내려오는 인디케이터 -->
+<div class="ptr" id="ptrIndicator" aria-hidden="true">
+  <span class="ptr-icon" id="ptrIcon" aria-hidden="true">↓</span>
+  <span class="ptr-label" id="ptrLabel">당겨서 새로고침</span>
+</div>
 
 <header class="site-header">
   <div class="wrap header-inner">
@@ -965,6 +971,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
 <script src="config.js?v=21"></script>
-<script src="app.js?v=55"></script>
+<script src="app.js?v=56"></script>
 </body>
 </html>

@@ -174,7 +174,7 @@
 *::before,
 *::after { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; overscroll-behavior-y: contain; }
 
 body {
   margin: 0;
@@ -196,6 +196,9 @@ body {
      position: fixed 기준(scroll container)을 바꿔 하단 탭바가 스크롤을 따라 움직입니다.
      가로 넘침은 각 영역의 자체 스크롤(.chips 등)에 맡깁니다. */
   padding-bottom: calc(var(--nav-h) + max(6px, env(safe-area-inset-bottom)));
+  /* 브라우저 기본 당겨서 새로고침·바운스 대신 앱 자체 당겨서 새로고침(app.js)을 씁니다.
+     overflow-x: hidden 과 달리 position: fixed 기준을 바꾸지 않습니다. */
+  overscroll-behavior-y: contain;
   -webkit-font-smoothing: antialiased;
   transition: background-color .2s ease, color .2s ease;
 }
@@ -1468,4 +1471,53 @@ input, textarea, select {
     max-height: min(88vh, calc(var(--vvh, 100vh) - 12px));
     -webkit-overflow-scrolling: touch;
   }
+}
+
+/* ------------------------------------------------------- 당겨서 새로고침 (PWA) */
+/* 화면 최상단에서 손가락으로 충분히 당기면 내려오는 인디케이터.
+   위치·투명도·문구는 app.js 의 initPullToRefresh 가 --ptr-pull 로 조절합니다. */
+.ptr {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 50%;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 15px 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-2);
+  color: var(--text-dim);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  will-change: transform, opacity;
+  opacity: 0;
+  transform: translate(-50%, calc(-100% - env(safe-area-inset-top, 0px) - 8px + var(--ptr-pull, 0px)));
+}
+.ptr.is-animating { transition: transform .24s cubic-bezier(.22, .8, .3, 1), opacity .18s ease; }
+.ptr-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--accent);
+}
+.ptr.is-armed { border-color: var(--accent); color: var(--text); }
+.ptr.is-refreshing { border-color: var(--accent-line); color: var(--text); }
+.ptr.is-refreshing .ptr-icon { animation: ptr-spin .8s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .ptr.is-animating { transition: none; }
+  .ptr.is-refreshing .ptr-icon { animation: none; }
 }
