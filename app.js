@@ -4520,6 +4520,13 @@
     if (!ind) return;
     const icon = $('#ptrIcon');
     const label = $('#ptrLabel');
+    const header = $('.site-header');
+    /* 당기는 동안 헤더·안내 배너·본문·푸터를 통째로 그만큼 내려,
+       인디케이터가 화면 최상단 빈자리에 자연스럽게 내려오게 합니다 */
+    const shiftEls = [header]
+      .concat(Array.prototype.slice.call(document.querySelectorAll('.notice')))
+      .concat([$('#main'), $('.site-footer')])
+      .filter(Boolean);
 
     const THRESHOLD = 88;   /* 발동 기준 표시 거리(px) */
     const MAX_PULL = 120;   /* 최대 표시 당김(px) */
@@ -4572,12 +4579,30 @@
       if (label) label.textContent = on ? '놓으면 새로고침' : '당겨서 새로고침';
     }
 
+    /* 당기는 동안 헤더를 그만큼 내려, 인디케이터가 헤더 글씨를 덮지 않고
+       그 위 빈자리에 자연스럽게 내려오게 합니다 */
+    function setHeaderShift(px, animate) {
+      const tr = 'translate3d(0, ' + px.toFixed(1) + 'px, 0)';
+      const trans = animate ? 'transform .24s cubic-bezier(.22, .8, .3, 1)' : 'none';
+      for (let i = 0; i < shiftEls.length; i++) {
+        const el = shiftEls[i];
+        if (px === 0 && animate && el.dataset.ptrShifted !== '1') continue;
+        el.style.transition = trans;
+        el.style.transform = tr;
+        if (px === 0) delete el.dataset.ptrShifted;
+        else el.dataset.ptrShifted = '1';
+      }
+    }
+
     function render() {
       const p = Math.max(0, Math.min(MAX_PULL, pull));
       ind.style.setProperty('--ptr-pull', p.toFixed(1) + 'px');
       /* 40px 정도 당기면 인디케이터가 또렷하게 보입니다 */
       ind.style.opacity = refreshing ? '1' : String(Math.min(1, p / 40));
-      if (!refreshing) setArmedState(p >= THRESHOLD);
+      if (!refreshing) {
+        setArmedState(p >= THRESHOLD);
+        setHeaderShift(p, false);
+      }
     }
 
     function reset(animate) {
@@ -4589,6 +4614,7 @@
       if (label) label.textContent = '당겨서 새로고침';
       ind.style.setProperty('--ptr-pull', '0px');
       ind.style.opacity = '0';
+      setHeaderShift(0, animate !== false);
     }
 
     function startRefresh() {
@@ -4602,6 +4628,7 @@
       if (label) label.textContent = '새로고침 중…';
       ind.style.setProperty('--ptr-pull', HOLD_Y + 'px');
       ind.style.opacity = '1';
+      setHeaderShift(HOLD_Y, true);
       /* 문구가 보이도록 잠시 머문 뒤 새로고침합니다 */
       window.setTimeout(() => {
         window.location.reload();
