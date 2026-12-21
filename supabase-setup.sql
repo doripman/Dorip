@@ -290,8 +290,8 @@ create table if not exists public.reservations (
   start_hour      smallint not null check (start_hour between 0 and 23),
   -- 1:1 수업은 30분 단위로 시작합니다 (예: 10:30). 일반 수업은 항상 0분.
   start_minute    smallint not null default 0 check (start_minute between 0 and 59),
-  duration_hours  smallint not null default 1 check (duration_hours between 1 and 3),
-  -- 실제 수업 길이(분). 1:1 수업은 60·90·120분. duration_hours 는 이 값에서 자동으로
+  duration_hours  smallint not null default 1 check (duration_hours between 1 and 4),
+  -- 실제 수업 길이(분). 1:1 수업은 60·90·120·180분. duration_hours 는 이 값에서 자동으로
   -- 채워지는 '몇 시 칸까지 차지하는지'(올림) 값입니다 — 시간표 한 칸(1시간) 마감 계산에 씁니다.
   duration_minutes smallint,
   slot_kind       text not null references public.slot_kinds (kind),
@@ -321,7 +321,7 @@ alter table public.reservations alter column duration_minutes set not null;
 
 alter table public.reservations drop constraint if exists reservations_duration_hours_check;
 alter table public.reservations add constraint reservations_duration_hours_check
-  check (duration_hours between 1 and 3);
+  check (duration_hours between 1 and 4);
 alter table public.reservations drop constraint if exists reservations_duration_minutes_check;
 alter table public.reservations add constraint reservations_duration_minutes_check
   check (duration_minutes between 30 and 1440 and duration_minutes % 30 = 0);
@@ -1564,10 +1564,10 @@ begin
 end;
 $$;
 
--- 11-3-1) 1:1 수업 예약 (관리자) — 2026-12-09 추가 · 2026-12-10 30분 단위·90분 지원 --
+-- 11-3-1) 1:1 수업 예약 (관리자) — 2026-12-09 추가 · 2026-12-10 30분 단위·90분 지원 · 2026-12-21 180분 --
 --    1:1 수업은 고정 시간표 칸이 없으므로, 관리자가 날짜·시작 시각·길이를 정해 넣습니다.
 --      · 시작 시각: 30분 단위(09:00·09:30·...·22:30) — p_start_hour + p_start_minute
---      · 길이: 60·90·120분 (30분 단위). 지정하지 않으면 90분
+--      · 길이: 60·90·120·180분 (30분 단위). 지정하지 않으면 90분
 --      · 회원에게 쓸 수 있는 1:1 수업 수강권이 있으면 만료가 가까운 것부터 자동으로 한 회차 사용
 --      · 1:1 수업 수강권이 없으면 수강권 없이(단건) 등록 — pass_id null,
 --        회원의 '내 예약' 화면에도 '수강권 없이 예약'으로 나옵니다
@@ -1645,8 +1645,8 @@ begin
   v_duration := coalesce(p_duration_minutes,
                          case when p_duration_hours is null then 90 else p_duration_hours * 60 end);
 
-  if v_duration is null or v_duration not in (60, 90, 120) then
-    return jsonb_build_object('ok', false, 'code', 'duration', 'message', '1:1 수업 길이는 60·90·120분 중에서 골라 주세요.');
+  if v_duration is null or v_duration not in (60, 90, 120, 180) then
+    return jsonb_build_object('ok', false, 'code', 'duration', 'message', '1:1 수업 길이는 60·90·120·180분 중에서 골라 주세요.');
   end if;
 
   v_start_min := p_start_hour * 60 + v_minute;
@@ -1768,7 +1768,7 @@ end;
 $$;
 
 comment on function public.admin_book_private(uuid, date, integer, integer, uuid, integer, integer) is
-  '관리자 1:1 수업 예약. 날짜·시작 시각(30분 단위)·길이(60·90·120분, 기본 90분)를 정해 넣고, 회원의 1:1 수업 수강권이 있으면 한 회차를 자동 사용합니다. 수강권이 없으면 pass_id null 로 등록합니다.';
+  '관리자 1:1 수업 예약. 날짜·시작 시각(30분 단위)·길이(60·90·120·180분, 기본 90분)를 정해 넣고, 회원의 1:1 수업 수강권이 있으면 한 회차를 자동 사용합니다. 수강권이 없으면 pass_id null 로 등록합니다.';
 
 -- 11-4) 차단해 둔 날·시간 목록 -------------------------------------------------
 --    오늘(p_from) 이후로 차단해 둔 슬롯을 날짜·시간 순으로 돌려줍니다.

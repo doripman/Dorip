@@ -2427,6 +2427,7 @@
         '<option value="90" selected>90분 (1:1 기본)</option>' +
         '<option value="60">60분</option>' +
         '<option value="120">120분</option>' +
+        '<option value="180">180분</option>' +
       '</select></label>' +
       '<p class="sheet-note sheet-note-quiet" id="privatePassNote">회원에게 1:1 수업 수강권이 있으면 한 회차를 자동으로 사용하고, 없으면 수강권 없이 등록합니다. 그 수업 시간과 겹치는 시간표 칸은 다른 회원 화면에서 마감으로 보입니다.</p>';
 
