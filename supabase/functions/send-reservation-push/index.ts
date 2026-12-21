@@ -246,18 +246,32 @@ function hhmmMin(totalMinutes: number) {
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
 
+/* 관리자 화면 딥링크 — 알림을 누르면 열 주소입니다.
+     예) ./#/admin?tab=schedule&date=2026-12-22&hour=10&minute=0&name=장혜경&event=booked
+          ./#/admin?tab=members&filter=pending&name=김신청&email=new@example.com
+   앱(app.js)이 이 주소의 ? 뒤 값을 읽어 그 탭·날짜·필터로 바로 엽니다. */
+function adminDeepLink(params: Record<string, unknown>) {
+  const parts: string[] = [];
+  for (const key of Object.keys(params)) {
+    const value = params[key];
+    if (value === null || value === undefined || value === '') continue;
+    parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+  }
+  return `./#/admin${parts.length ? '?' + parts.join('&') : ''}`;
+}
+
 function eventPayload(body: Record<string, unknown>) {
   const event = String(body.event || '');
   const name = String(body.name || '회원');
 
-  // 회원가입 신청 — 관리자 화면의 '회원' 탭에서 승인하러 갈 수 있게 관리자 화면으로 보냅니다.
+  // 회원가입 신청 — 관리자 화면의 회원 탭, '승인 대기' 필터로 바로 갑니다.
   if (event === 'signup') {
     const email = String(body.email || '').trim();
     return {
       type: 'member.signup',
       title: '도립 · 새 회원가입 신청',
       body: `${name}님이 회원가입을 신청했습니다.${email ? ` (${email})` : ''}`,
-      url: './#/admin',
+      url: adminDeepLink({ tab: 'members', filter: 'pending', name, email }),
       tag: 'dorip-signup',
       ts: Date.now()
     };
@@ -270,6 +284,8 @@ function eventPayload(body: Record<string, unknown>) {
   const durationMin = Number(body.duration_minutes) || (Number(body.duration_hours) || 1) * 60;
   // 차량번호 — 회원이 적어 둔 경우에만 본문 뒤에 참고로 붙입니다.
   const carNumber = String(body.car_number || '').trim();
+  const slotDate = String(body.slot_date || '').slice(0, 10);
+  const isoDate = /^\d{4}-\d{2}-\d{2}$/.test(slotDate) ? slotDate : '';
   const { dateLabel, weekday } = kstParts(String(body.slot_date || ''), startHour);
   // 1:1 수업은 10:30~12:00처럼 분 단위로 정확히 적습니다.
   const startTotal = startHour * 60 + startMinute;
@@ -281,7 +297,15 @@ function eventPayload(body: Record<string, unknown>) {
     type: canceled ? 'reservation.canceled' : 'reservation.booked',
     title: canceled ? `예약 취소 · ${name}` : `새 예약 · ${name}`,
     body: `${when} · ${program}${carNumber ? ` · 차량 ${carNumber}` : ''}`,
-    url: './#/admin',
+    // 누르면 그 예약 날짜의 예약 현황이 열리고, 그 회원(또는 그 시간대)이 강조됩니다.
+    url: adminDeepLink({
+      tab: 'schedule',
+      date: isoDate,
+      hour: Number.isFinite(startHour) ? startHour : '',
+      minute: Number.isFinite(startHour) ? startMinute : '',
+      name,
+      event: canceled ? 'canceled' : 'booked'
+    }),
     tag: 'dorip-reservation',
     ts: Date.now()
   };

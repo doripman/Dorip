@@ -41,7 +41,7 @@
   };
 
   /* 관리 회원 필터 버튼 요약에 쓰는 짧은 이름 */
-  const MEMBER_STATUS_LABEL = { all: '전체', active: '활성', ended: '종료', none: '수강권 없음' };
+  const MEMBER_STATUS_LABEL = { all: '전체', pending: '승인 대기', active: '활성', ended: '종료', none: '수강권 없음' };
   const MEMBER_PROGRAM_LABEL = { all: '전체', '60': '60분', '120': '120분', yoga: '요가', private: '1:1', free: '자율' };
 
   /* 훈련 기록 — 한 페이지에 5개씩, 기본은 접힌 채로 */
@@ -129,6 +129,7 @@
 
     adminTab: 'schedule',
     adminDate: null,
+    adminFocus: null,      // 알림 딥링크로 찾아온 예약자/가입 신청자 강조 대상
     adminDay: null,
     adminLoading: false,
     adminMembers: null,
@@ -412,6 +413,95 @@
     return /^#\/?signup$/.test((location.hash || '').split('?')[0]);
   }
 
+  /* ---------------------------------------------------------------- 알림 딥링크 */
+  /* 웹 푸시 알림에 담긴 주소의 ? 뒤 값을 읽어, 알림을 누르면 그 항목 화면으로 바로 엽니다.
+       예약    : #/admin?tab=schedule&date=2026-12-22&hour=10&minute=0&name=장혜경&event=booked
+       가입신청: #/admin?tab=members&filter=pending&name=김신청&email=new@example.com */
+  function hashQueryParams(hashValue) {
+    const raw = hashValue == null ? (location.hash || '') : String(hashValue);
+    const at = raw.indexOf('?');
+    const out = {};
+    if (at === -1) return out;
+    try {
+      new URLSearchParams(raw.slice(at + 1)).forEach((v, k) => { out[k] = v; });
+    } catch (err) { /* 무시 */ }
+    return out;
+  }
+
+  function safeIsoDate(value) {
+    const s = String(value || '').trim().slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) && parseIso(s) ? s : '';
+  }
+
+  function parseAdminDeepLink(hashValue) {
+    const p = hashQueryParams(hashValue);
+    const link = {
+      tab: ['schedule', 'members', 'videos'].indexOf(p.tab) !== -1 ? p.tab : '',
+      date: safeIsoDate(p.date),
+      pending: p.filter === 'pending',
+      name: String(p.name || '').trim(),
+      email: String(p.email || '').trim(),
+      hour: null,
+      minute: null,
+      event: String(p.event || '')
+    };
+    if (p.hour != null && p.hour !== '' && isFinite(Number(p.hour))) link.hour = Number(p.hour);
+    if (p.minute != null && p.minute !== '' && isFinite(Number(p.minute))) link.minute = Number(p.minute);
+    if (link.pending) link.tab = 'members';
+    if (!link.tab && link.date) link.tab = 'schedule';
+    return link;
+  }
+
+  /* 지금 주소(#/admin?...)에 딥링크 값이 있으면 관리자 화면 상태에 반영합니다. */
+  function applyAdminHashParams() {
+    if (routeFromHash() !== 'admin') return false;
+    const link = parseAdminDeepLink();
+    const has = !!(link.tab || link.date || link.pending || link.name || link.email || link.hour !== null);
+    if (!has) return false;
+    if (link.date) {
+      state.adminDate = link.date;
+      const input = $('#adminDate');
+      if (input) input.value = link.date;
+      const blockDate = $('#blockDate');
+      if (blockDate) blockDate.value = link.date;
+    }
+    if (link.tab) state.adminTab = link.tab;
+    if (link.pending) {
+      state.memberStatusFilter = 'pending';
+      state.memberProgramFilter = 'all';
+      state.memberFilterOpen = true;
+    }
+    state.adminFocus = {
+      date: link.date || state.adminDate || '',
+      name: link.name,
+      email: link.email,
+      hour: link.hour,
+      minute: link.minute,
+      pending: link.pending
+    };
+    return true;
+  }
+
+  /* 서비스 워커(notificationclick)가 알려 준 알림 목적지 주소로 화면을 옮깁니다. */
+  function openNotificationRoute(url) {
+    let target;
+    try { target = new URL(String(url || ''), location.href); } catch (err) { return; }
+    const hash = target.hash && target.hash.length > 1 ? target.hash : '#/admin';
+    if (location.hash !== hash) {
+      location.hash = hash;   /* hashchange 에서 화면을 옮기고 딥링크를 반영합니다 */
+      return;
+    }
+    /* 주소가 이미 같으면 hashchange 가 없으므로 여기서 바로 반영합니다. */
+    const route = routeFromHash(hash);
+    if (route === 'admin') {
+      applyAdminHashParams();
+      if (state.route === 'admin') renderAdmin();
+      else navigate('admin');
+      return;
+    }
+    if (route !== state.route) navigate(route);
+  }
+
   function navigate(route, opts) {
     state.route = route;
     ['home', 'login', 'my', 'guide', 'admin'].forEach((name) => {
@@ -429,7 +519,11 @@
     }
     if (route === 'my') renderMy();
     if (route === 'guide') renderGuide();
-    if (route === 'admin') renderAdmin();
+    if (route === 'admin') {
+      /* 알림에서 온 주소(#/admin?tab=...&date=...)면 탭·날짜·필터를 먼저 맞춘 뒤 그립니다. */
+      applyAdminHashParams();
+      renderAdmin();
+    }
     if (route === 'home' && location.hash.indexOf('pricing') !== -1) {
       const target = document.getElementById('pricing');
       if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -462,6 +556,11 @@
       if (route === state.route) {
         /* 이미 인증 화면에 있어도 #/login ↔ #/signup 으로 탭은 바꿉니다. */
         if (route === 'login') setAuthTab(hashWantsSignup() ? 'signup' : 'login');
+        /* 같은 관리 화면이라도 주소의 딥링크 값(탭·날짜·필터)이 바뀌면 그 화면으로 옮깁니다. */
+        if (route === 'admin' && applyAdminHashParams()) {
+          renderAdmin();
+          return;
+        }
         if (location.hash.indexOf('pricing') !== -1) {
           const target = document.getElementById('pricing');
           if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1901,6 +2000,35 @@
       parts.push(afternoonSlots.map(slotCardHtml).join(''));
     }
     list.innerHTML = parts.join('');
+    applyAdminDayFocus(list);
+  }
+
+  /* 예약 알림에서 온 경우 — 그 회원의 예약 행(취소 등으로 없으면 그 시간대 칸)을
+     강조하고 그 자리로 스크롤합니다. */
+  function applyAdminDayFocus(root) {
+    const f = state.adminFocus;
+    if (!f || f.pending || !root) return;
+    if (f.date && state.adminDate !== f.date) return;
+    let target = null;
+    if (f.name) {
+      target = $$('.aperson', root).find((row) => {
+        const nameEl = row.querySelector('.ap-name-text');
+        return nameEl && nameEl.textContent.trim() === f.name;
+      }) || null;
+    }
+    if (!target && f.hour !== null) {
+      const want = [mmText(f.hour * 60 + (f.minute || 0)), mmText(f.hour * 60)];
+      target = $$('.aslot', root).find((slot) => {
+        const timeEl = slot.querySelector('.aslot-time');
+        return timeEl && want.indexOf(timeEl.textContent.trim()) !== -1;
+      }) || null;
+    }
+    if (!target) return;
+    state.adminFocus = null;
+    target.classList.add('is-focus');
+    if (target.scrollIntoView) {
+      try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) { /* 무시 */ }
+    }
   }
 
   /* ---- 예약 차단 ---- */
@@ -2401,6 +2529,8 @@
     if (isAdmin(member)) return false;
     const ps = memberPassesFor(member.id, program);
     const anyActive = ps.some((p) => isPassActive(p, today));
+    /* 승인 대기 — 회원가입 알림을 누르면 이 필터로 미승인 회원만 보여 줍니다 */
+    if (status === 'pending') return !member.approved && (program === 'all' || ps.length > 0);
     if (program === 'all') {
       if (status === 'active') return anyActive;
       if (status === 'ended') return ps.length > 0 && !anyActive;
@@ -2438,8 +2568,9 @@
   }
 
   function setMemberFilter(kind, value) {
+    state.adminFocus = null;
     if (kind === 'status') {
-      state.memberStatusFilter = ['all', 'active', 'ended', 'none'].indexOf(value) === -1 ? 'all' : value;
+      state.memberStatusFilter = ['all', 'pending', 'active', 'ended', 'none'].indexOf(value) === -1 ? 'all' : value;
     } else {
       state.memberProgramFilter = ['all', '60', '120', 'yoga', 'private', 'free'].indexOf(value) === -1 ? 'all' : value;
     }
@@ -2530,7 +2661,7 @@
     paintMemberFilterToggle(false);
 
     const today = (state.overview && state.overview.today) || toIso(new Date());
-    if (['all', 'active', 'ended', 'none'].indexOf(state.memberStatusFilter) === -1) state.memberStatusFilter = 'all';
+    if (['all', 'pending', 'active', 'ended', 'none'].indexOf(state.memberStatusFilter) === -1) state.memberStatusFilter = 'all';
     if (['all', '60', '120', 'yoga', 'private', 'free'].indexOf(state.memberProgramFilter) === -1) state.memberProgramFilter = 'all';
     const status = state.memberStatusFilter;
     const program = state.memberProgramFilter;
@@ -2587,6 +2718,35 @@
           '<div class="member-actions">' + primaryBtn + moreBtn + '</div>' +
         '</div>';
     }).join('');
+    applyMemberFocus(list);
+  }
+
+  /* 회원가입 알림에서 온 경우 — 그 신청자의 카드를 강조하고 그 자리로 스크롤합니다 */
+  function applyMemberFocus(root) {
+    const f = state.adminFocus;
+    if (!f || !f.pending || !root) return;
+    const rows = $$('.member-row', root);
+    if (!rows.length) return;
+    let target = null;
+    if (f.email) {
+      target = rows.find((row) => {
+        const em = row.querySelector('.member-email');
+        return em && em.textContent.trim() === f.email;
+      }) || null;
+    }
+    if (!target && f.name) {
+      target = rows.find((row) => {
+        const nm = row.querySelector('.member-name');
+        return nm && nm.textContent.indexOf(f.name) === 0;
+      }) || null;
+    }
+    if (!target && rows.length === 1) target = rows[0];
+    if (!target) return;
+    state.adminFocus = null;
+    target.classList.add('is-focus');
+    if (target.scrollIntoView) {
+      try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) { /* 무시 */ }
+    }
   }
 
   /* 회원 카드 ••• 더보기 — 나머지 관리 메뉴를 시트로 엽니다 */
@@ -3791,7 +3951,7 @@
       }
 
       const seg = t.closest('[data-admin-tab]');
-      if (seg) { switchAdminTab(seg.getAttribute('data-admin-tab')); return; }
+      if (seg) { state.adminFocus = null; switchAdminTab(seg.getAttribute('data-admin-tab')); return; }
 
       const actFilter = t.closest('[data-activity-filter]');
       if (actFilter) { setActivityFilter(actFilter.getAttribute('data-activity-filter')); return; }
@@ -3823,6 +3983,7 @@
 
       const adminChip = t.closest('[data-admin-date]');
       if (adminChip) {
+        state.adminFocus = null;
         state.adminDate = adminChip.getAttribute('data-admin-date');
         const input = $('#adminDate');
         if (input) input.value = state.adminDate;
@@ -3954,11 +4115,12 @@
       if (del) { deleteVideo(del.getAttribute('data-delete')); return; }
 
       const prev = t.closest('#adminPrevDay');
-      if (prev) { shiftAdminDay(-1); return; }
+      if (prev) { state.adminFocus = null; shiftAdminDay(-1); return; }
       const next = t.closest('#adminNextDay');
-      if (next) { shiftAdminDay(1); return; }
+      if (next) { state.adminFocus = null; shiftAdminDay(1); return; }
       const todayBtn = t.closest('#adminTodayBtn');
       if (todayBtn) {
+        state.adminFocus = null;
         state.adminDate = (state.overview && state.overview.today) || toIso(new Date());
         const input = $('#adminDate');
         if (input) input.value = state.adminDate;
@@ -4027,6 +4189,7 @@
       dateInput.addEventListener('change', () => {
         const v = dateInput.value;
         if (!v) return;
+        state.adminFocus = null;
         state.adminDate = v;
         const blockDate = $('#blockDate');
         if (blockDate) blockDate.value = v;
@@ -4338,7 +4501,10 @@
     if (testBtn) testBtn.addEventListener('click', sendTestPush);
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', (ev) => {
-        if (ev.data && ev.data.type === 'dorip:push-resubscribe') resubscribePush();
+        if (!ev.data) return;
+        if (ev.data.type === 'dorip:push-resubscribe') resubscribePush();
+        /* 알림을 눌렀을 때 서비스 워커가 알려 주는 목적지 주소로 화면을 옮깁니다. */
+        if (ev.data.type === 'dorip:notification-route') openNotificationRoute(ev.data.url);
       });
     }
   }

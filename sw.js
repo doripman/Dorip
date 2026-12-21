@@ -2,7 +2,7 @@
    홈 화면에 앱처럼 설치되게 하고, 관리자에게 예약·취소 알림을 띄웁니다.
    캐시를 두지 않고 그때그때 받아오므로, 사이트를 고치면 바로 반영됩니다. */
 
-const SW_VERSION = 'dorip-sw-v76';
+const SW_VERSION = 'dorip-sw-v77';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -142,7 +142,11 @@ self.addEventListener('push', (event) => {
   );
 });
 
-/* 알림을 누르면 관리자 화면(#/admin)을 엽니다. 이미 열려 있으면 그 창으로 갑니다. */
+/* 알림을 누르면 알림에 담긴 목적지로 갑니다.
+     예약 알림  : ./#/admin?tab=schedule&date=2026-12-22&hour=10&minute=0&name=장혜경&event=booked
+     회원가입   : ./#/admin?tab=members&filter=pending&name=김신청&email=new@example.com
+   앱이 닫혀 있으면 그 주소로 창을 열고(openWindow),
+   이미 열려 있으면 화면 쪽에 주소를 알려 주고(postMessage) 그 주소로 옮긴 뒤(navigate) 앞으로 가져옵니다. */
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
@@ -160,9 +164,14 @@ self.addEventListener('notificationclick', (event) => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of windows) {
         if (client.url && client.url.indexOf(scope) === 0) {
-          try {
-            if ('navigate' in client) await client.navigate(target);
-          } catch (err) { /* 이동이 막히면 포커스만 */ }
+          /* 열려 있는 앱 화면에 목적지 주소를 알려 줍니다(이미 그 주소여도 화면이 탭·날짜를 바꿉니다). */
+          try { client.postMessage({ type: 'dorip:notification-route', url: target }); } catch (err) { /* 무시 */ }
+          /* 주소가 다를 때만 이동합니다. 같은 주소면 새로고침 없이 화면만 바뀝니다. */
+          if (client.url !== target) {
+            try {
+              if ('navigate' in client) await client.navigate(target);
+            } catch (err) { /* 이동이 막히면 포커스만 */ }
+          }
           if ('focus' in client) return client.focus();
         }
       }

@@ -962,6 +962,8 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
   border: 1px solid var(--line); background: var(--bg-1);
 }
 .member-row { grid-template-columns: 1fr auto; align-items: center; }
+/* 알림을 눌러 찾아온 회원·예약자 강조 */
+.member-row.is-focus { border-color: var(--accent-line); background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent-line); }
 .member-main { min-width: 0; display: grid; gap: 3px; }
 .member-name { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .member-email { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1066,6 +1068,7 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
   background: var(--surface); border: 1px solid var(--line);
 }
 .aslot { border: 1px solid var(--line); border-radius: 16px; background: var(--bg-1); overflow: hidden; }
+.aslot.is-focus { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-line); }
 .aslot-head {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px;
   align-items: center; padding: 11px 14px; background: var(--surface);
@@ -1132,6 +1135,7 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .aperson {
   display: grid; gap: 6px; padding: 11px 14px; border-top: 1px solid var(--line);
 }
+.aperson.is-focus { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .ap-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* 예약자 행 하단: 왼쪽 정보(회차·차량) 길이와 상관없이 [출석][노쇼][취소]를 늘 오른쪽 끝에 */
 .ap-line-foot {
