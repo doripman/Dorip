@@ -1482,7 +1482,7 @@
   function reservationCard(r, withCancel) {
     const sessionText = r.session_index && r.pass_total
       ? '총 ' + r.pass_total + '회 중 ' + r.session_index + '회째'
-      : (r.pass_id ? '' : '수강권 없이 예약');
+      : '';
     let action = '';
     if (withCancel) {
       action = r.can_cancel
@@ -1496,7 +1496,7 @@
       '<div class="bk-date"><b>' + fmtDot(r.slot_date) + '</b><span>' + WEEKDAYS[r.weekday] + '</span></div>' +
       '<div class="bk-main">' +
         '<span class="bk-title">' + escapeHtml(r.label) + ' · ' + resRange(r) + '</span>' +
-        '<span class="bk-sub">' + escapeHtml(sessionText) + '</span>' +
+        (sessionText ? '<span class="bk-sub">' + escapeHtml(sessionText) + '</span>' : '') +
       '</div>' +
       '<div class="bk-actions">' + action + '</div>' +
     '</div>';
@@ -2435,7 +2435,7 @@
     const pass = privatePassOf(memberId);
     note.textContent = pass
       ? '1:1 수업 수강권 ' + pass.total_sessions + '회 중 ' + (Number(pass.used_sessions) || 0) + '회 사용 · 이번 예약으로 한 회차를 사용합니다.'
-      : '쓸 수 있는 1:1 수업 수강권이 없어 수강권 없이 등록합니다. (회원 화면에 「수강권 없이 예약」으로 표시) 그 시간은 다른 회원 화면에서 마감으로 보입니다.';
+      : '쓸 수 있는 1:1 수업 수강권이 없어 수강권 없이 등록합니다. 그 시간은 다른 회원 화면에서 마감으로 보입니다.';
   }
 
   function openPrivateSheet(startHour) {
