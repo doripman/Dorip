@@ -741,21 +741,21 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .pass-card.is-off .pass-bar i { background: var(--muted); }
 
 .date-strip {
-  display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 8px;
+  display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px;
   scrollbar-width: none; -webkit-overflow-scrolling: touch;
 }
 .date-strip::-webkit-scrollbar { display: none; }
 .date-chip {
-  flex: 0 0 auto; width: 54px; padding: 8px 0 9px; border-radius: 14px;
+  flex: 0 0 auto; width: 48px; padding: 5px 0 6px; border-radius: 12px;
   border: 1px solid var(--line); background: var(--bg-1);
   text-align: center; cursor: pointer; position: relative;
   transition: border-color .14s ease, background .14s ease, color .14s ease;
 }
-.date-chip b { display: block; font-size: 10.5px; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
-.date-chip strong { display: block; font-size: 16px; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.date-chip b { display: block; font-size: 10px; line-height: 1.3; font-weight: 700; color: var(--muted); letter-spacing: .02em; white-space: nowrap; }
+.date-chip strong { display: block; font-size: 15px; line-height: 1.3; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .date-chip.has::after {
-  content: ""; position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%);
-  width: 4px; height: 4px; border-radius: 50%; background: var(--accent);
+  content: ""; position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%);
+  width: 3px; height: 3px; border-radius: 50%; background: var(--accent);
 }
 .date-chip.is-active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .date-chip.is-active b { color: var(--accent-ink); opacity: .75; }
@@ -1033,17 +1033,6 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
   width: 100%; padding: 9px 12px; border-radius: 12px; font: inherit; font-size: 14px;
   background: var(--bg-1); border: 1px solid var(--line-strong); color: var(--text);
 }
-.day-summary { font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
-.day-summary strong { color: var(--text-dim); }
-.day-total-badge {
-  display: inline-flex; align-items: baseline; gap: 4px; flex-wrap: wrap;
-  margin-left: 4px; padding: 2px 9px; border-radius: 999px;
-  background: var(--accent-soft); border: 1px solid var(--accent-line);
-  color: var(--accent); font-weight: 750; font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.day-total-badge b { font-size: 13.5px; font-weight: 800; }
-.day-total-badge .day-total-split { color: var(--text-dim); font-weight: 650; font-size: 11.5px; }
 
 .admin-slot-list { display: grid; gap: 10px; }
 .slot-section-head {
@@ -1104,7 +1093,6 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
 .slot-state.is-blocked { color: var(--danger-text); font-weight: 750; }
 .slot-row.is-blocked { border-color: var(--danger-line); }
 
-.day-summary-block { color: var(--danger-text); font-weight: 750; }
 .admin-block-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; }
 .admin-block-note { font-size: 11.5px; font-weight: 650; color: var(--danger-text); }
 .admin-block-bar .btn-danger { border-color: var(--danger-line); color: var(--danger-text); }

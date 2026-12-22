@@ -1266,19 +1266,20 @@
     }
   }
 
-  /* 관리자 날짜 칩 — 오늘부터 2주 */
+  /* 관리자 날짜 칩 — 선택한 날짜(처음엔 오늘)를 가운데에 두고 앞뒤로 보여 줍니다 */
   function renderAdminDateStrip() {
     const strip = $('#adminDateStrip');
     if (!strip) return;
     const today = (state.overview && state.overview.today) || toIso(new Date());
+    const base = state.adminDate || today;
     let html = '';
-    for (let i = 0; i < 14; i++) {
-      const iso = addDaysIso(today, i);
+    for (let i = -7; i <= 13; i++) {
+      const iso = addDaysIso(base, i);
       const dow = weekdayOf(iso);
       const holiday = koreanHoliday(iso);
       const red = isKoreanRedDay(iso);
-      const active = state.adminDate === iso;
-      const label = i === 0 ? '오늘' : (holiday ? holiday.label : WEEKDAYS[dow]);
+      const active = base === iso;
+      const label = iso === today ? '오늘' : (holiday ? holiday.label : WEEKDAYS[dow]);
       const title = fmtLong(iso) + (holiday ? ' · ' + holiday.name : '');
       html += '<button class="date-chip' + (active ? ' is-active' : '') +
         (red ? ' is-red-day' : '') +
@@ -1287,9 +1288,17 @@
         '<b>' + label + '</b><strong>' + parseIso(iso).getDate() + '</strong></button>';
     }
     strip.innerHTML = html;
-    const activeChip = strip.querySelector('.date-chip.is-active');
-    if (activeChip && activeChip.scrollIntoView) {
-      activeChip.scrollIntoView({ block: 'nearest', inline: 'center' });
+    /* 선택한 날짜 칩을 가로 스크롤 안 가운데에 둡니다 (세로 스크롤은 건드리지 않음) */
+    if (strip.clientWidth) {
+      const centerActive = () => {
+        const chip = strip.querySelector('.date-chip.is-active');
+        if (!chip || !strip.clientWidth) return;
+        const stripRect = strip.getBoundingClientRect();
+        const chipRect = chip.getBoundingClientRect();
+        strip.scrollLeft += (chipRect.left + chipRect.width / 2) - (stripRect.left + stripRect.width / 2);
+      };
+      centerActive();
+      if (window.requestAnimationFrame) requestAnimationFrame(centerActive);
     }
   }
 
@@ -1879,7 +1888,6 @@
   function renderAdminDay() {
     const list = $('#adminSlotList');
     const empty = $('#adminSlotEmpty');
-    const summary = $('#adminDaySummary');
     if (!list) return;
 
     const day = state.adminDay;
@@ -1888,7 +1896,6 @@
     if (!day) {
       list.innerHTML = '';
       if (empty) { empty.hidden = false; empty.textContent = '현황을 불러오지 못했습니다.'; }
-      if (summary) summary.textContent = '';
       if (dayBlockBtn) dayBlockBtn.disabled = true;
       if (blockNote) blockNote.textContent = '';
       return;
@@ -1908,17 +1915,6 @@
     const morningRes = dayRes.filter((r) => (Number(r.start_hour) || 0) < BREAK_START_HOUR);
     const afternoonRes = dayRes.filter((r) => (Number(r.start_hour) || 0) >= BREAK_START_HOUR);
     const totalCount = dayRes.length;
-    const totalBadge = ' <span class="day-total-badge">총 예약 <b>' + totalCount + '</b>명' +
-      (totalCount
-        ? ' <span class="day-total-split">(오전 ' + morningRes.length + ' · 오후 ' + afternoonRes.length + ')</span>'
-        : '') +
-      '</span>';
-    if (summary) {
-      summary.innerHTML = fmtLong(day.date) + ' · <strong>' + slots.length + '타임</strong>' +
-        (day.version_label ? ' · ' + escapeHtml(day.version_label) + ' 시간표' : '') +
-        (blockedAll ? ' · <span class="day-summary-block">전체 차단</span>' : '') +
-        totalBadge;
-    }
 
     if (!slots.length) {
       list.innerHTML = '';
@@ -2025,9 +2021,16 @@
       '<div class="slot-section-head">' +
         '<span class="slot-section-title">' + title + ' · <b>' + count + '</b>명</span>' +
       '</div>';
+    /* 총 예약(오전·오후)은 버튼 아래 첫 구역 머리글에 합쳐 보여 줍니다 —
+       폰트 크기·색은 기존 구역 머리글(.slot-section-head)과 같게 맞춥니다. */
+    const totalHead =
+      '<div class="slot-section-head">' +
+        '<span class="slot-section-title">총 예약 <b>' + totalCount + '</b>명' +
+          ' · 오전 <b>' + morningRes.length + '</b> · 오후 <b>' + afternoonRes.length + '</b></span>' +
+      '</div>';
     const parts = [];
+    if (slots.length) parts.push(totalHead);
     if (morningSlots.length) {
-      parts.push(sectionHead('오전', morningRes.length));
       parts.push(morningSlots.map(slotCardHtml).join(''));
     }
     if (morningSlots.length && afternoonSlots.length) {
@@ -2035,7 +2038,7 @@
         '<span>브레이크 타임 (13:00~17:00)</span></div>');
     }
     if (afternoonSlots.length) {
-      parts.push(sectionHead('오후', afternoonRes.length));
+      if (morningSlots.length) parts.push(sectionHead('오후', afternoonRes.length));
       parts.push(afternoonSlots.map(slotCardHtml).join(''));
     }
     list.innerHTML = parts.join('');
