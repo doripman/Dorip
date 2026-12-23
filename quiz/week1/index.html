@@ -40,7 +40,7 @@
   3) 도립 해부학 워크북 — 탭이 달린 7일짜리 출석 스탬프 카드와 문제 카드 (크림 아이보리 종이, 진한 갈색 잉크, 머스터드 형광펜, 테라코타 고무 도장).
   고른 것: 3) 도립 해부학 워크북.
   바탕은 워크북 종이의 크림 아이보리(#f6f0e4). 모든 것이 그 종이 위에 놓이고, 완료한 날에는
-  테라코타 고무 도장이 찍히고, 정답은 머스터드 형광펜으로 칠해지며, 7일차는 종이 위에 놓인 짙은 갈색 보스 카드 한 장이다.
+  테라코타 고무 도장이 찍히고, 정답은 머스터드 형광펜으로 칠해지며, 7일차는 종이 위에 놓인 짙은 갈색 종합 점검 카드 한 장이다.
   레이아웃도 워크북처럼: 맨 위에 7칸 출석 스탬프와 진도, 그 아래 7일차 탭 카드가 세로로 놓인다.
 */
 
@@ -163,26 +163,23 @@ h1,h2,h3,p{margin:0}
 .days-head span{font-size:13px;color:var(--muted)}
 .days-wrap{display:flex;flex-direction:column;gap:10px}
 
-.day-card{display:flex;align-items:center;gap:12px;width:100%;min-height:92px;padding:14px;border-radius:20px;border:1.5px solid var(--line);background:var(--paper);box-shadow:var(--shadow);position:relative;transition:transform .12s ease}
+.day-card{display:flex;align-items:center;gap:12px;width:100%;min-height:68px;padding:12px 14px;border-radius:20px;border:1.5px solid var(--line);background:var(--paper);box-shadow:var(--shadow);position:relative;transition:transform .12s ease}
 .day-card:active{transform:scale(.985)}
 .day-card.locked{background:transparent;border-style:dashed;box-shadow:none}
 .day-card.today{border-color:var(--mustard);box-shadow:0 0 0 3px var(--mustard-pale)}
 .day-card.done{border-color:var(--line-strong)}
 .day-card.boss{background:var(--boss);border-color:var(--boss);color:var(--boss-ink)}
 .day-card.boss.today{box-shadow:0 0 0 3px var(--terra)}
-.dc-num{flex:none;width:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
-.dc-num b{font-family:'Bodoni Moda',serif;font-weight:600;font-size:36px;color:var(--terra-ink)}
+.dc-num{flex:none;width:46px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+.dc-num b{font-family:'Bodoni Moda',serif;font-weight:600;font-size:32px;color:var(--terra-ink)}
 .dc-num small{font-size:11px;color:var(--muted);margin-top:3px;font-weight:600}
 .day-card.locked .dc-num b{color:var(--line-strong)}
 .day-card.boss .dc-num b{color:var(--boss-terra)}
 .day-card.boss .dc-num small{color:var(--boss-sub)}
-.dc-main{flex:1;min-width:0}
-.dc-title{font-family:'Hahmlet',serif;font-weight:700;font-size:17px;line-height:1.3;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dc-main{flex:1;min-width:0;display:flex;align-items:center}
 .today-tag{font-family:'Pretendard Variable','Pretendard';font-size:11px;font-weight:700;color:#2b211a;background:var(--mustard);border-radius:99px;padding:2px 8px;line-height:1.5}
 .day-card.boss .today-tag{background:var(--boss-terra);color:#2b211a}
-.dc-sub{margin-top:2px;font-size:13px;color:var(--muted);line-height:1.4;word-break:keep-all}
-.day-card.boss .dc-sub{color:var(--boss-sub)}
-.dc-status{display:flex;align-items:center;gap:8px;margin-top:7px;flex-wrap:wrap}
+.dc-status{display:flex;align-items:center;gap:6px;margin-top:0;flex-wrap:wrap}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;border-radius:99px;padding:4px 10px;line-height:1.4;white-space:nowrap}
 .chip svg{width:13px;height:13px;flex:none}
 .chip.lock{background:var(--paper-2);color:var(--muted)}
@@ -363,11 +360,51 @@ h1,h2,h3,p{margin:0}
 .toast{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);max-width:calc(100% - 32px);background:var(--ink);color:var(--ink-btn);font-size:14px;font-weight:600;border-radius:99px;padding:11px 18px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:50;white-space:nowrap;box-shadow:0 8px 22px -8px rgba(0,0,0,.4)}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
+/* ───── footer / admin / sheet ───── */
+.quiz-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:22px 2px 10px;padding-top:14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.foot-who b{color:var(--ink);font-weight:700}
+.linklike{background:none;border:none;padding:8px 4px;min-height:44px;font:inherit;font-weight:600;color:var(--terra-ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.foot-admin{color:var(--muted)}
+.admin-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--boss);color:var(--boss-ink);border-radius:16px;padding:10px 14px;margin-bottom:12px;font-size:13px;font-weight:700}
+.admin-bar .ab-txt{color:var(--boss-terra)}
+.admin-bar .ab-btns{display:flex;gap:8px}
+.admin-bar .btn.secondary{background:transparent;border-color:var(--boss-2);color:var(--boss-ink)}
+.admin-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--boss);color:var(--boss-ink);border-radius:12px;padding:8px 12px;margin-bottom:12px;max-width:560px;margin-left:auto;margin-right:auto;font-size:12px;font-weight:700}
+.admin-strip .linklike{color:var(--boss-terra);min-height:28px;padding:0 2px}
+.sheet-back{position:fixed;inset:0;background:rgba(24,17,12,.55);z-index:60}
+.sheet{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(100%,520px);max-height:88vh;overflow:auto;background:var(--paper);color:var(--ink);border-radius:24px 24px 0 0;border:1.5px solid var(--line);border-bottom:none;padding:18px 18px calc(20px + env(safe-area-inset-bottom));z-index:61;box-shadow:0 -18px 40px -20px rgba(0,0,0,.5)}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.sheet-head h2{font-family:'Hahmlet',serif;font-size:20px;font-weight:700}
+.sheet-x{flex:none;width:44px;height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--paper);font-size:20px;line-height:1;color:var(--muted)}
+.sheet-desc{font-size:13.5px;line-height:1.55;color:var(--muted);margin:0 0 14px;word-break:keep-all}
+.sheet-form{display:flex;flex-direction:column;gap:12px}
+.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--muted)}
+.fld input{width:100%;min-height:48px;border-radius:13px;border:1.5px solid var(--line-strong);background:var(--paper);padding:10px 13px;font:inherit;font-size:16px;font-weight:600;color:var(--ink)}
+.fld input:focus{outline:none;border-color:var(--terra);box-shadow:0 0 0 3px var(--terra-pale)}
+.form-err{margin:0;font-size:13px;font-weight:600;color:var(--bad-ink);line-height:1.45}
+.form-err:empty{display:none}
+.st-loading{padding:26px 0;text-align:center;color:var(--muted);font-size:14px}
+.st-err{background:var(--bad-pale);border:1.5px solid var(--bad);border-radius:14px;padding:12px 14px;font-size:13.5px;line-height:1.5;color:var(--bad-ink);margin-bottom:12px;word-break:keep-all}
+.st-err p{margin:4px 0 0;font-weight:500;opacity:.85}
+.st-list{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.st-card{border:1.5px solid var(--line);border-radius:16px;padding:12px 13px;background:var(--paper-2)}
+.st-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.st-name{font-family:'Hahmlet',serif;font-size:17px;font-weight:700}
+.st-meta{font-size:12px;font-weight:600;color:var(--muted)}
+.st-days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.st-day{display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:9px;background:var(--paper);border:1px solid var(--line);padding:5px 2px;line-height:1.15}
+.st-day small{font-size:9.5px;color:var(--muted);font-weight:600}
+.st-day b{font-family:'Bodoni Moda',serif;font-size:13px;font-weight:600;color:var(--line-strong)}
+.st-day.attempt b{color:var(--ink)}
+.st-day.done{background:var(--mustard-pale);border-color:var(--mustard)}
+.st-day.done b{color:var(--ink)}
+.st-empty{text-align:center;padding:24px 12px;border:1.5px dashed var(--line-strong);border-radius:16px;color:var(--muted);font-size:14px;margin-bottom:12px}
+
 @media (min-width:820px){
   .app{max-width:920px;padding-top:28px}
   .hero h1{font-size:36px}
   .days-wrap{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-  .day-card{min-height:104px}
+  .day-card{min-height:68px}
   .day-card.boss{grid-column:1 / -1}
   .prog{display:grid;grid-template-columns:1fr auto;column-gap:28px;align-items:center}
   .prog-top{grid-column:1 / -1}
@@ -383,9 +420,10 @@ h1,h2,h3,p{margin:0}
 <body>
 <div class="app" id="app"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="modal"></div>
 
 <script>
-const DAYS = [{"n": 1, "date": "2027-01-04", "wd": "월", "title": "기초 해부학 & 인체의 구성", "sub": "계통·국소 해부학 · 인대·힘줄·근막·관절"}, {"n": 2, "date": "2027-01-05", "wd": "화", "title": "3가지 면 (Plane)", "sub": "시상면 · 관상면 · 수평면"}, {"n": 3, "date": "2027-01-06", "wd": "수", "title": "3가지 축 (Axis)", "sub": "면과 축의 짝 · 바퀴·회전무대·바람개비"}, {"n": 4, "date": "2027-01-07", "wd": "목", "title": "방향·위치 용어", "sub": "앞뒤 · 위아래 · 안쪽가쪽 · 몸쪽먼쪽 · 깊이"}, {"n": 5, "date": "2027-01-08", "wd": "금", "title": "기본 움직임 용어", "sub": "굽힘 · 폄 · 과다폄 · 벌림 · 모음"}, {"n": 6, "date": "2027-01-09", "wd": "토", "title": "심화 움직임 용어", "sub": "돌림 · 수평 모음/벌림 · 휘돌림 · 엎침/뒤침 · 번짐"}, {"n": 7, "date": "2027-01-10", "wd": "일", "title": "최종 보스전", "sub": "1~6일차 전 범위 + 함정 문제 10"}];
+const DAYS = [{"n": 1, "date": "2027-01-04", "wd": "월", "title": "기초 해부학 & 인체의 구성", "sub": "계통·국소 해부학 · 인대·힘줄·근막·관절"}, {"n": 2, "date": "2027-01-05", "wd": "화", "title": "3가지 면 (Plane)", "sub": "시상면 · 관상면 · 수평면"}, {"n": 3, "date": "2027-01-06", "wd": "수", "title": "3가지 축 (Axis)", "sub": "면과 축의 짝 · 바퀴·회전무대·바람개비"}, {"n": 4, "date": "2027-01-07", "wd": "목", "title": "방향·위치 용어", "sub": "앞뒤 · 위아래 · 안쪽가쪽 · 몸쪽먼쪽 · 깊이"}, {"n": 5, "date": "2027-01-08", "wd": "금", "title": "기본 움직임 용어", "sub": "굽힘 · 폄 · 과다폄 · 벌림 · 모음"}, {"n": 6, "date": "2027-01-09", "wd": "토", "title": "심화 움직임 용어", "sub": "돌림 · 수평 모음/벌림 · 휘돌림 · 엎침/뒤침 · 번짐"}, {"n": 7, "date": "2027-01-10", "wd": "일", "title": "종합 점검", "sub": "1~6일차 전 범위 · 함정 10문제"}];
 const QUESTIONS = {"1": [{"q": "기초 해부학이 왜 중요한지에 대한 강의의 비유로 알맞은 것은?", "opts": ["수학의 숫자를 배우는 것과 같다", "악기의 음계를 외우는 것과 같다", "지도의 방향을 읽는 것과 같다", "요리의 양념 비율을 맞추는 것과 같다"], "a": 0, "ex": "기초 해부학은 수학의 숫자를 배우는 것과 같습니다. 숫자를 알아야 계산을 하듯, 용어를 알아야 움직임을 세세하게 볼 수 있어요."}, {"q": "계통별로 분류하는 해부학은?", "opts": ["국소 해부학(Regional Anatomy)", "계통 해부학(Systemic Anatomy)", "표면 해부학(Surface Anatomy)", "발생 해부학(Developmental Anatomy)"], "a": 1, "ex": "계통 해부학(Systemic Anatomy)은 피부·뼈·근육처럼 계통별로 분류합니다. 부위별로 나누면 국소 해부학(Regional Anatomy)이에요."}, {"q": "국소 해부학(Regional Anatomy)은 무엇을 기준으로 분류할까요?", "opts": ["계통별", "발생 순서별", "부위별", "크기별"], "a": 2, "ex": "국소 해부학은 부위별로 분류합니다. 팔·다리·머리처럼 한 부위 안의 구조를 함께 봅니다."}, {"q": "다음 영문 용어와 한글 뜻의 짝이 바르지 않은 것은?", "opts": ["Skin – 피부", "Vessel – 혈관", "Lymph – 림프", "Organ – 근육"], "a": 3, "ex": "Organ은 '장기'입니다. '근육'은 Muscle이에요. 피부·뼈·근육·근막·힘줄·인대·관절·신경·혈관·림프·장기, 이 열한 가지가 인체의 구성입니다."}, {"q": "뼈와 뼈를 이어주는 구조물은?", "opts": ["힘줄(Tendon)", "근막(Fascia)", "인대(Ligament)", "관절(Joint)"], "a": 2, "ex": "인대(Ligament)는 뼈와 뼈를 이어주는 구조물입니다. 힘줄(Tendon)은 근육과 뼈를 이어주고요."}, {"q": "그림에서 근육에서 이어져 뼈에 붙은 주황색 띠는 무엇일까요?", "opts": ["힘줄(Tendon)", "인대(Ligament)", "근막(Fascia)", "관절(Joint)"], "a": 0, "img": "img-tendon-ligament.jpg", "ex": "근육과 뼈를 이어주는 것은 힘줄(Tendon)입니다. 그림의 노란 띠처럼 뼈와 뼈를 바로 잇는 것은 인대(Ligament)예요."}, {"q": "'관절(Joint)'에 대한 설명으로 알맞은 것은?", "opts": ["근육을 감싸는 막", "뼈와 피부를 잇는 층", "뼈와 뼈가 만나는 곳", "림프가 모이는 곳"], "a": 2, "ex": "관절은 뼈와 뼈가 만나는 곳입니다. 뼈와 뼈가 만나는 곳을 둘러싸는 주머니 같은 구조는 관절주머니(Joint capsule)라고 해요."}, {"q": "강의에서 '실제 움직임과 책의 내용은 다르다?'와 '아는 만큼 보인다'가 의미하는 것은?", "opts": ["해부학은 책에 적힌 그대로만 믿어야 한다", "용어를 알수록 움직임을 더 깊고 세세하게 보게 된다", "움직임은 외우면 저절로 익혀진다", "해부학은 수업에서 다루지 않는다"], "a": 1, "ex": "용어를 알고 나면 움직임이 더 깊고 세세하게 보입니다. 그래서 기초 해부학이 '수학의 숫자'와 같다고 했어요."}, {"q": "이 과정의 5주차는 무엇을 하나요?", "opts": ["기초 해부학 용어만 다시 정리", "뼈와 관절의 이름 암기", "근육 명칭 시험", "복습 · 실습 · QnA"], "a": 3, "ex": "1~4주차는 기초 해부학(해부학 용어, 뼈, 관절, 근육)이고, 5주차는 복습·실습·QnA입니다."}, {"q": "다음 중 강의에서 말한 '인체의 구성' 열한 가지에 없는 것은?", "opts": ["근막(Fascia)", "림프(Lymph)", "연골(Cartilage)", "신경(Nerve)"], "a": 2, "ex": "인체의 구성은 피부·뼈·근육·근막·힘줄·인대·관절·신경·혈관·림프·장기, 열한 가지입니다. 연골은 이 목록에 따로 없어요."}], "2": [{"q": "몸을 왼쪽과 오른쪽으로 나누는 면은?", "opts": ["시상면(정중면)", "관상면(이마면)", "수평면(횡단면)", "사선면(비스듬한 면)"], "a": 0, "ex": "시상면(정중면)은 몸을 왼쪽·오른쪽으로 나눕니다. 矢(화살 시) — 화살이 날아가는 길처럼 몸을 세로로 가르는 면이에요."}, {"q": "몸을 앞과 뒤로 나누는 면은?", "opts": ["시상면(정중면)", "관상면(이마면)", "수평면(횡단면)", "사선면"], "a": 1, "ex": "관상면(이마면)은 몸을 앞·뒤로 나눕니다. 이마를 마주 보는 면이라고 기억해 두세요."}, {"q": "그림처럼 몸을 위와 아래로 나누는 면은?", "opts": ["시상면(정중면)", "관상면(이마면)", "사선면", "수평면(횡단면)"], "a": 3, "img": "img-transverse.jpg", "ex": "수평면(횡단면)은 몸을 위·아래로 나눕니다. 橫(가로 횡) 斷(끊을 단) — 가로로 끊는 면이에요."}, {"q": "'矢(화살 시)'가 들어가는 면의 이름은?", "opts": ["관상면", "수평면", "시상면", "횡단면"], "a": 2, "ex": "矢(화살 시)·狀(모양 상)·面(면) — 정중면=시상면입니다. 드라마 속 화살처럼 곧게 몸을 좌우로 가르는 면이에요."}, {"q": "'冠(갓 관)'이 들어가는 면의 다른 이름은?", "opts": ["시상면", "이마면", "수평면", "사선면"], "a": 1, "ex": "冠(갓 관)·狀(모양 상)·面(면) — 이마면=관상면입니다. 왕관을 쓴 이마 쪽을 마주 보는 면이라고 기억해요."}, {"q": "'橫(가로 횡) 斷(끊을 단)'의 뜻으로 알맞은 것은?", "opts": ["가로로 끊는 면", "세로로 가르는 면", "비스듬히 자르는 면", "원을 그리는 면"], "a": 0, "ex": "橫은 '가로', 斷은 '끊다' — 가로로 끊는 면이라 수평면=횡단면입니다. 대륙을 가로질러 이어지는 횡단철도처럼 가로 방향이에요."}, {"q": "정중면(Median plane)에 대한 설명으로 가장 알맞은 것은?", "opts": ["몸을 앞·뒤로 나누는 면", "몸을 위·아래로 나누는 면", "척추를 중심으로 비스듬히 도는 면", "몸을 정중선에서 좌우로 정확히 반씩 나누는 시상면"], "a": 3, "ex": "정중면은 시상면 가운데 몸의 정중선을 지나 좌우를 정확히 반씩 나누는 면입니다. 정중면과 나란한 면들을 모두 시상면이라고 불러요."}, {"q": "그림에서 몸을 세로로 가르는 주황색 면의 이름은?", "opts": ["관상면(이마면)", "시상면(정중면)", "수평면(횡단면)", "사선면"], "a": 1, "img": "img-sagittal.jpg", "ex": "몸을 왼쪽·오른쪽으로 나누는 면이니 시상면(정중면)입니다."}, {"q": "그림에서 몸을 앞과 뒤로 가르는 주황색 면의 이름은?", "opts": ["시상면(정중면)", "수평면(횡단면)", "관상면(이마면)", "사선면"], "a": 2, "img": "img-coronal.jpg", "ex": "몸을 앞·뒤로 나누는 면은 관상면(이마면)입니다. 그림처럼 앞쪽 몸은 면 밖으로 나오고 뒤쪽 몸은 면 안에 들어가 있어요."}, {"q": "물구나무로 거꾸로 서 있어도 시상면·관상면·수평면의 기준은 어떻게 될까요?", "opts": ["몸의 기준(해부학적 자세)은 그대로여서 좌우를 나누는 면은 여전히 시상면이다", "거꾸로 서면 면의 이름과 나누는 방향이 모두 바뀐다", "물구나무에서는 면을 나누지 않는다", "머리가 아래로 가므로 수평면이 시상면이 된다"], "a": 0, "img": "img-handstand-orient.jpg", "ex": "면과 방향의 기준은 서 있는 해부학적 자세로 정해져 있어요. 물구나무를 서도 좌우를 나누는 면은 여전히 시상면입니다."}], "3": [{"q": "몸을 앞으로 숙였다 펴는 동작(시상면에서 일어남)은 어느 축을 중심으로 회전할까요?", "opts": ["수직축(세로축)", "관상축(이마축·좌우축)", "시상축(정중축·전후축)", "사선축"], "a": 1, "ex": "시상면의 움직임은 몸을 좌우로 꿰뚫는 관상축(이마축·좌우축)을 중심으로 일어납니다. 옆으로 난 바퀴축이라고 생각해요."}, {"q": "몸을 옆으로 기울이는 동작(관상면에서 일어남)의 회전축은?", "opts": ["관상축", "수직축", "시상축(정중축·전후축)", "가로축"], "a": 2, "ex": "관상면의 움직임은 앞뒤로 꿰뚫는 시상축(정중축·전후축)을 중심으로 일어납니다."}, {"q": "'회전무대'처럼 몸을 수평으로 도는 회전(횡단면)의 축은?", "opts": ["시상축", "관상축", "정중축", "수직축(세로축)"], "a": 3, "ex": "횡단면의 움직임은 머리부터 발끝까지 세로로 꿰뚫는 수직축(세로축)을 중심으로 일어납니다. 회전무대의 중심 기둥과 같아요."}, {"q": "다음 면과 축의 짝 중 틀린 것은?", "opts": ["시상면 – 관상축", "관상면 – 시상축", "횡단면 – 수직축", "시상면 – 수직축"], "a": 3, "ex": "시상면은 관상축(좌우축), 관상면은 시상축(정중축), 횡단면은 수직축과 짝입니다. 시상면–수직축은 틀린 짝이에요."}, {"q": "한자 '軸(축)'은 무엇으로 이루어져 있을까요?", "opts": ["車(수레 거) + 由(뚫을 유)", "車(수레 거) + 重(무거울 중)", "輪(바퀴 륜) + 心(마음 심)", "木(나무 목) + 直(곧을 직)"], "a": 0, "ex": "軸은 車(수레 거) + 由(뚫을 유)입니다. 수레바퀴를 꿰뚫고 지나가는 축을 떠올리면 기억하기 쉬워요."}, {"q": "그림처럼 바퀴가 시상면에서 돌 때, 바퀴를 꿰뚫는 축은 어느 방향일까요?", "opts": ["앞뒤 방향의 시상축", "위아래 방향의 수직축", "좌우 방향의 관상축(이마축)", "비스듬한 사선축"], "a": 2, "img": "img-axis-wheel.jpg", "ex": "바퀴는 수레 축처럼 좌우로 난 관상축(이마축·좌우축)을 중심으로 시상면에서 돕니다."}, {"q": "바퀴 · 회전무대 · 바람개비가 도는 면을 차례로 바르게 짝지은 것은?", "opts": ["시상면 · 횡단면 · 관상면", "시상면 · 관상면 · 횡단면", "관상면 · 횡단면 · 시상면", "횡단면 · 시상면 · 관상면"], "a": 0, "ex": "바퀴는 시상면(관상축), 회전무대는 횡단면(수직축), 바람개비는 관상면(시상축)에서 돕니다."}, {"q": "'시상축'을 다른 말로 부르는 이름으로 알맞은 것은?", "opts": ["세로축", "정중축(전후축)", "이마축", "좌우축"], "a": 1, "ex": "시상축은 정중축·전후축이라고도 합니다. 몸을 앞뒤로 꿰뚫는 축이에요. 관상축은 이마축·좌우축, 수직축은 세로축이라고도 불러요."}, {"q": "회전(Rotation)과 병진(Translation)의 차이를 바르게 설명한 것은?", "opts": ["회전은 축을 중심으로 돌고, 병진은 축 없이 공간을 따라 이동한다", "회전은 직선으로 이동하고, 병진은 축을 중심으로 돈다", "둘 다 축을 중심으로 돈다", "둘 다 축 없이 직선으로만 움직인다"], "a": 0, "ex": "회전은 어떤 축을 중심으로 돌아가는 움직임이고, 병진은 회전 없이 몸 전체가 공간을 따라 옮겨 가는(직선 이동) 움직임입니다."}, {"q": "고관절을 안쪽·가쪽으로 돌리는 '돌림'은 어느 면에서 어느 축을 중심으로 일어날까요?", "opts": ["시상면 · 관상축", "횡단면 · 수직축", "관상면 · 시상축", "시상면 · 시상축"], "a": 1, "ex": "서서 다리를 안·밖으로 돌리는 회전은 수평 방향으로 도는 것이므로 횡단면에서 수직축을 중심으로 일어납니다."}], "4": [{"q": "해부학 용어를 배우는 이유로 가장 알맞은 것은?", "opts": ["사람 몸의 구조와 위치, 움직임을 오해 없이 정확하게 전달하기 위한 공통 언어이기 때문", "영어 공부를 많이 하기 위해", "병원 진단명을 외우기 위해", "운동 기록을 남기기 위해"], "a": 0, "ex": "해부학 용어는 사람 몸의 구조와 위치, 움직임을 오해 없이 정확하게 전달하기 위한 공통 언어입니다."}, {"q": "배는 등보다 몸의 어느 쪽에 있을까요?", "opts": ["Posterior(뒤)", "Anterior(앞)", "Superior(위)", "Deep(깊은)"], "a": 1, "ex": "Anterior는 앞, Posterior는 뒤입니다. 배는 등보다 앞(Anterior)에 있어요."}, {"q": "물구나무로 거꾸로 서 있는 사람에게서 'Superior(위)'는 어느 쪽일까요?", "opts": ["바닥 쪽(발 쪽)", "손 쪽", "거꾸로 서면 Superior라는 말을 쓰지 않는다", "머리 쪽"], "a": 3, "img": "img-handstand-orient.jpg", "ex": "Superior는 중력 방향이 아니라 해부학적 자세를 기준으로 '머리 쪽'을 뜻합니다. 물구나무를 서도 Superior는 머리 쪽, Inferior는 발 쪽이에요."}, {"q": "'Medial(안쪽)'에 대한 설명으로 알맞은 것은?", "opts": ["몸의 정중선에서 먼 쪽", "머리에서 먼 쪽", "피부에 가까운 쪽", "몸의 정중선에 가까운 쪽"], "a": 3, "ex": "Medial(안쪽)은 몸의 정중선에 가까운 쪽, Lateral(가쪽)는 정중선에서 먼 쪽입니다."}, {"q": "몸의 정중선에서 먼 쪽을 뜻하는 용어는?", "opts": ["Medial(안쪽)", "Proximal(몸쪽)", "Lateral(가쪽)", "Superficial(얕은)"], "a": 2, "ex": "Lateral은 가쪽 — 정중선에서 멀어지는 쪽입니다."}, {"q": "팔에서 몸통에 가까운 어깨와 먼 손목은 각각 무엇이라고 부를까요?", "opts": ["어깨 – 몸쪽(Proximal), 손목 – 먼쪽(Distal)", "어깨 – 먼쪽(Distal), 손목 – 몸쪽(Proximal)", "어깨 – 얕은(Superficial), 손목 – 깊은(Deep)", "어깨 – 가쪽(Lateral), 손목 – 안쪽(Medial)"], "a": 0, "ex": "몸의 중심(몸통)에 가까운 쪽이 몸쪽(Proximal), 먼 쪽이 먼쪽(Distal)입니다. 어깨가 몸쪽, 손목이 먼쪽이에요."}, {"q": "피부처럼 몸 표면에 가까운 쪽과, 근육처럼 속에 있는 쪽을 바르게 짝지은 것은?", "opts": ["피부 – 깊은(Deep), 근육 – 얕은(Superficial)", "피부 – 몸쪽(Proximal), 근육 – 먼쪽(Distal)", "피부 – 안쪽(Medial), 근육 – 가쪽(Lateral)", "피부 – 얕은(Superficial), 근육 – 깊은(Deep)"], "a": 3, "ex": "몸 표면에 가까우면 얕은(Superficial), 속으로 들어갈수록 깊은(Deep)이라고 합니다."}, {"q": "근육이 시작되는 뼈 쪽('이는곳')과 근육이 닿는 뼈 쪽('닿는곳')의 영문은?", "opts": ["이는곳 – Insertion, 닿는곳 – Origin", "이는곳 – Proximal, 닿는곳 – Distal", "이는곳 – Origin, 닿는곳 – Insertion", "이는곳 – Medial, 닿는곳 – Lateral"], "a": 2, "ex": "Origin은 이는곳(근육이 시작되는 쪽), Insertion은 닿는곳(근육이 닿는 쪽)입니다."}, {"q": "그림에서 몸을 세로로 가운데를 지나는 선의 이름은?", "opts": ["정중선(Midline)", "관상축(Coronal axis)", "정중면(Median plane)", "기준선(Baseline)"], "a": 0, "img": "img-directions.jpg", "ex": "몸을 좌우로 가르는 가운데 선을 정중선(Midline)이라고 합니다. 정중선을 지나는 면은 정중면이에요."}, {"q": "다음 방향 용어의 짝 중 바르지 않은 것은?", "opts": ["Anterior – 앞", "Posterior – 뒤", "Superior – 아래", "Deep – 깊은"], "a": 2, "ex": "Superior는 '위', Inferior가 '아래'입니다."}], "5": [{"q": "'Flexion(굽힘, 굴곡)'의 어원이 되는 단어와 뜻은?", "opts": ["flectere – 구부리다", "tendere – 뻗다", "ducere – 이끌다", "vertere – 돌리다"], "a": 0, "ex": "Flexion은 flectere(구부리다)에서 왔어요. Flexible(잘 구부러지는), Reflex(반사), Flex(구부리다)도 같은 뿌리입니다."}, {"q": "'Extension(폄, 신전)'의 어원을 바르게 설명한 것은?", "opts": ["ex-(안으로) + tendere(접다)", "ab-(멀리) + ducere(이끌다)", "ad-(쪽으로) + ducere(이끌다)", "ex-(밖으로) + tendere(뻗다, 늘리다)"], "a": 3, "ex": "Extension은 ex-(밖으로) + tendere(뻗다, 늘리다)입니다. Extend(연장하다), Tension(장력)도 같은 뿌리예요."}, {"q": "'과다폄(과신전, Hyperextension)'에 대한 설명으로 알맞은 것은?", "opts": ["정상 범위보다 적게 구부리는 움직임", "몸의 정중선에서 멀어지는 움직임", "정상 범위를 넘어 더 펴는 움직임", "축을 중심으로 도는 움직임"], "a": 2, "ex": "과다폄(과신전)은 정상 범위를 넘어 더 펴는 움직임입니다. 목을 뒤로 젖히거나 고관절을 뒤로 더 젖히는 동작이에요."}, {"q": "'Abduction(벌림, 외전)'의 어원과 뜻으로 알맞은 것은?", "opts": ["ab-(멀리, 떨어져) + ducere(이끌다) – 몸에서 멀리 벌리다", "ad-(~쪽으로) + ducere(이끌다) – 몸 쪽으로 모으다", "ab-(밖으로) + tendere(뻗다) – 펴다", "ab-(멀리) + flectere(구부리다) – 굽히다"], "a": 0, "ex": "Abduction은 ab-(멀리) + ducere(이끌다)입니다. Abduct(멀리 데려가다 → 유괴하다), Conduct(함께 이끌다)도 같은 뿌리예요."}, {"q": "'Adduction(모음, 내전)'의 어원으로 알맞은 것은?", "opts": ["ab-(멀리) + ducere(이끌다)", "ad-(~쪽으로, 향해) + ducere(이끌다)", "ad-(쪽으로) + flectere(구부리다)", "ad-(쪽으로) + tendere(뻗다)"], "a": 1, "ex": "Adduction은 ad-(~쪽으로) + ducere(이끌다) — 몸 쪽으로 가져와 모으는 움직임입니다. Add(더하다), Reduce(줄이다)도 같은 뿌리예요."}, {"q": "한자 '外轉(바깥 외 + 구를 전)'에 해당하는 해부학 용어는?", "opts": ["내전(모음, Adduction)", "외전(벌림, Abduction)", "신전(폄, Extension)", "측굴(가쪽굽힘)"], "a": 1, "ex": "外(바깥 외) 轉(구를 전)은 외전 — 벌림(Abduction)입니다. 內轉은 내전 — 모음(Adduction)이고요."}, {"q": "그림처럼 팔을 몸 옆에서 바깥쪽으로 들어 올리는 어깨의 움직임은?", "opts": ["모음(내전, Adduction)", "굽힘(굴곡, Flexion)", "벌림(외전, Abduction)", "가쪽돌림(외회전)"], "a": 2, "img": "img-abd-add.jpg", "ex": "팔을 몸에서 멀어지게 옆으로 들어 올리는 것은 벌림(외전, Abduction)입니다. 반대로 몸 쪽으로 내리는 것은 모음(내전, Adduction)이에요."}, {"q": "그림 오른쪽처럼 고관절에서 다리를 뒤로 보내는 동작은?", "opts": ["굽힘(굴곡, Flexion)", "폄(신전, Extension)", "벌림(외전, Abduction)", "수평 모음"], "a": 1, "img": "img-flex-ext-hip.jpg", "ex": "왼쪽 그림은 고관절을 앞으로 굽히는 굽힘(굴곡), 오른쪽은 다리를 뒤로 보내는 폄(신전)입니다. 정상 범위를 넘어 더 뒤로 젖히면 과다폄(과신전)이라고 해요."}, {"q": "고개를 뒤로 젖혀 턱을 위로 드는 목의 움직임은?", "opts": ["굽힘(굴곡)", "가쪽굽힘(측굴)", "과다폄(과신전)", "안쪽돌림"], "a": 2, "ex": "고개를 숙이는 것은 굽힘(굴곡), 뒤로 젖히는 것은 폄을 넘어 과다폄(과신전)에 해당합니다."}, {"q": "무릎관절에서 종아리를 허벅지 뒤쪽으로 접는 움직임은?", "opts": ["굽힘(굴곡, Flexion)", "폄(신전, Extension)", "벌림(Abduction)", "휘돌림"], "a": 0, "ex": "무릎을 굽혀 발뒤꿈치를 엉덩이 쪽으로 접는 것은 무릎관절의 굽힘(굴곡)입니다."}], "6": [{"q": "그림처럼 척추를 옆으로 굽히는 움직임의 이름은?", "opts": ["가쪽굽힘(측굴, Lateral flexion)", "가쪽돌림(외회전, Lateral rotation)", "굽힘(굴곡, Flexion)", "휘돌림(Circumduction)"], "a": 0, "img": "img-lat-flex.jpg", "ex": "척추를 옆으로 굽히는 움직임은 가쪽굽힘(측굴, Lateral flexion)입니다. 앞뒤로 굽히는 굽힘·폄과 구분해요."}, {"q": "그림 왼쪽처럼 팔꿈치를 90도 굽힌 채 팔뚝이 몸 안쪽(배 쪽)으로 돌아가는 어깨의 움직임은?", "opts": ["가쪽돌림(외회전, Lateral rotation)", "안쪽돌림(내회전, Medial rotation)", "수평 모음(Horizontal adduction)", "벌림(외전, Abduction)"], "a": 1, "img": "img-rotation-shoulder.jpg", "ex": "팔뚝이 몸의 안쪽(정중선 쪽)으로 돌아가는 것은 안쪽돌림(내회전, Medial rotation)입니다."}, {"q": "'가쪽돌림(외회전, Lateral rotation)'에 대한 설명으로 알맞은 것은?", "opts": ["팔꿈치를 굽힌 채 팔뚝이 몸 안쪽으로 도는 움직임", "팔을 옆으로 90도 들어 올리는 움직임", "팔꿈치를 굽힌 채 팔뚝이 몸 바깥쪽으로 도는 움직임", "팔로 원을 그리는 움직임"], "a": 2, "ex": "가쪽돌림(외회전)은 팔뚝(또는 다리)이 몸의 바깥쪽으로 도는 움직임입니다. 그림 오른쪽처럼 손이 바깥으로 돌아가는 모습이에요."}, {"q": "팔을 옆으로 90도 벌린 상태에서 가슴 앞으로 모으는 어깨의 움직임은?", "opts": ["수평 모음(수평 내전, Horizontal adduction)", "수평 벌림(수평 외전, Horizontal abduction)", "굽힘(Flexion)", "안쪽돌림(Medial rotation)"], "a": 0, "ex": "팔을 옆으로 벌린 채 수평으로 가슴 앞까지 모으는 것은 수평 모음(수평 내전, Horizontal adduction)입니다."}, {"q": "팔을 옆으로 90도 벌린 상태에서 손을 뒤쪽으로 보내는 움직임은?", "opts": ["수평 모음(Horizontal adduction)", "가쪽굽힘(Lateral flexion)", "폄(Extension)", "수평 벌림(Horizontal abduction)"], "a": 3, "ex": "벌린 팔을 수평면에서 뒤로 보내는 것은 수평 벌림(수평 외전, Horizontal abduction)입니다."}, {"q": "'휘돌림(Circumduction)'에 대한 설명으로 옳은 것은?", "opts": ["어깨·고관절·손목처럼 여러 방향으로 움직이는 관절에서 사지 끝으로 원을 그리는 움직임이다", "어느 관절에서나 자유롭게 일어난다", "팔꿈치처럼 여닫는 경첩관절에서만 일어난다", "축 없이 몸 전체가 직선으로 이동하는 움직임이다"], "a": 0, "ex": "휘돌림(선환운동)은 굽힘·폄·벌림·모음 등이 합쳐져 사지 끝으로 원을 그리는 움직임입니다. 팔꿈치·무릎처럼 한 방향으로만 여닫는 경첩관절에서는 일어나지 않아요."}, {"q": "그림 왼쪽처럼 손바닥이 위를 향하도록 뒤집는 움직임의 이름은?", "opts": ["엎침(회내, Pronation)", "뒤침(회외, Supination)", "발등굽힘(Dorsiflexion)", "안쪽번짐(Inversion)"], "a": 1, "img": "img-sup-pro.jpg", "ex": "손바닥이 위를 향하게 하는 것은 뒤침(회외, Supination), 손바닥이 아래를 향하게 하는 것은 엎침(회내, Pronation)입니다."}, {"q": "'엎침(회내, Pronation)'은 손을 어떻게 움직이는 것일까요?", "opts": ["손바닥이 위를 향하도록", "손목을 발등 쪽으로", "손바닥이 아래를 향하도록", "손가락을 벌리도록"], "a": 2, "ex": "엎침(회내)은 손바닥이 아래를 향하도록(엎어지도록) 돌리는 움직임입니다. 반대는 뒤침(회외)이에요."}, {"q": "그림에서 두 발의 움직임을 바르게 짝지은 것은?", "opts": ["왼쪽 – 발등굽힘, 오른쪽 – 발바닥쪽 굽힘", "왼쪽 – 발바닥쪽 굽힘, 오른쪽 – 발등굽힘", "왼쪽 – 발등굽힘, 오른쪽 – 안쪽번짐", "왼쪽 – 가쪽번짐, 오른쪽 – 발등굽힘"], "a": 0, "img": "img-ankle-flex.jpg", "ex": "발끝을 정강이 쪽으로 올리는 것이 발등굽힘(Dorsiflexion), 발끝을 아래로 내리는 것이 발바닥쪽 굽힘(Plantarflexion)입니다."}, {"q": "발바닥이 안쪽을 향하도록 발목을 뒤집는 움직임은?", "opts": ["가쪽번짐(Eversion)", "발등굽힘(Dorsiflexion)", "가쪽돌림(Lateral rotation)", "안쪽번짐(Inversion)"], "a": 3, "ex": "발바닥이 안쪽을 향하게 뒤집는 것은 안쪽번짐(Inversion), 바깥쪽을 향하게 뒤집는 것은 가쪽번짐(Eversion)입니다."}], "7": [{"q": "인대와 힘줄을 바르게 짝지은 것은?", "opts": ["인대 – 뼈와 뼈, 힘줄 – 근육과 뼈", "인대 – 근육과 뼈, 힘줄 – 뼈와 뼈", "인대 – 뼈와 뼈, 힘줄 – 근육과 근육", "인대 – 근육과 근육, 힘줄 – 뼈와 뼈"], "a": 0, "ex": "인대(Ligament)는 뼈↔뼈, 힘줄(Tendon)은 근육↔뼈를 이어줍니다. 가장 많이 헷갈리는 짝이니 확실히 기억하세요."}, {"q": "다음 면과 축의 짝 중 옳은 것은?", "opts": ["관상면 – 관상축", "시상면 – 시상축", "횡단면 – 수직축", "관상면 – 수직축"], "a": 2, "ex": "시상면–관상축, 관상면–시상축, 횡단면–수직축. 이름과 짝이 헷갈리지만 '시상면은 관상축'입니다."}, {"q": "몸을 옆으로 기울이는 '가쪽굽힘(측굴)'은 어느 면에서 어느 축을 중심으로 일어날까요?", "opts": ["시상면 · 관상축", "횡단면 · 수직축", "관상면 · 관상축", "관상면 · 시상축"], "a": 3, "ex": "옆으로 굽히는 움직임은 관상면에서, 앞뒤로 난 시상축을 중심으로 일어납니다. 앞뒤로 굽히는 굽힘(Flexion)이 시상면·관상축인 것과 바꾸지 마세요."}, {"q": "물구나무로 거꾸로 선 사람에게서 'Inferior(아래)' 방향은?", "opts": ["머리 쪽", "손 쪽", "발(다리) 쪽", "손바닥 쪽"], "a": 2, "img": "img-handstand-orient.jpg", "ex": "해부학적 자세 기준으로 Inferior는 몸의 아래 — 발 쪽입니다. 물구나무를 서서 발이 하늘을 향해도 중력 방향이 아니라 몸의 기준으로 이름을 붙여요."}, {"q": "다음 어원 설명 중 바르지 않은 것은?", "opts": ["flectere – 구부리다", "tendere – 뻗다, 늘리다", "ab- – 멀리, 떨어져", "ad- – 밖으로"], "a": 3, "ex": "ad-는 '~쪽으로, 향해'입니다. '멀리, 떨어져'는 ab-예요."}, {"q": "다음 중 휘돌림(Circumduction)이 일어날 수 없는 관절은?", "opts": ["어깨관절", "고관절", "손목관절", "팔꿈치관절"], "a": 3, "ex": "팔꿈치관절은 굽힘·폄만 하는 경첩관절이라 휘돌림이 일어나지 않습니다. 휘돌림은 어깨·고관절·손목처럼 여러 방향으로 움직이는 관절에서 일어나요."}, {"q": "손목은 어깨·팔꿈치와 비교해 몸통에서 어느 쪽에 있을까요?", "opts": ["먼쪽(Distal)", "몸쪽(Proximal)", "안쪽(Medial)", "깊은(Deep)"], "a": 0, "ex": "몸통에 가까우면 몸쪽(Proximal), 멀수록 먼쪽(Distal)입니다. 어깨–팔꿈치–손목 순서로 먼쪽이 돼요."}, {"q": "다음 중 '벌림(외전, Abduction)'에 해당하는 동작은?", "opts": ["팔을 몸 옆에서 바깥쪽으로 들어 올리기", "팔을 가슴 앞으로 모으기", "팔꿈치를 굽히기", "고개를 뒤로 젖히기"], "a": 0, "ex": "벌림은 몸에서 멀어지게 하는 움직임입니다. 가슴 앞으로 모으는 것은 모음(내전), 고개를 뒤로 젖히는 것은 과다폄(과신전)이에요."}, {"q": "다음 중 같은 뜻끼리 바르게 짝지어진 것은?", "opts": ["정중면 – 관상면", "이마면 – 관상면", "수평면 – 시상면", "정중축 – 세로축"], "a": 1, "ex": "정중면=시상면, 이마면=관상면, 수평면=횡단면입니다. 정중축은 시상축이고, 세로축은 수직축이에요."}, {"q": "팔을 옆으로 90도 벌린 상태에서 손을 뒤로 보내는 움직임과, 손바닥을 위로 뒤집는 움직임을 바르게 짝지은 것은?", "opts": ["수평 모음 · 엎침", "수평 벌림 · 엎침", "수평 벌림 · 뒤침", "수평 모음 · 뒤침"], "a": 2, "ex": "벌린 팔을 수평면에서 뒤로 보내면 수평 벌림(수평 외전), 손바닥이 위를 향하게 하면 뒤침(회외)입니다."}]};
 
 const START_KST = Date.parse('2027-01-04T00:00:00+09:00');
@@ -393,6 +431,17 @@ const DAY_MS = 86400000;
 const KST_OFF = 9 * 3600000;
 const KEY = d => 'aw1.day' + d;
 const LETTERS = ['A', 'B', 'C', 'D'];
+
+/* ───────── Supabase (도립 웹앱과 같은 프로젝트) · 수강생 이름 · 운영자 ───────── */
+const SUPABASE_URL = 'https://yarieqkukjtxmhxemkjx.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_HxIyc9fNO8Jrxvif3s7vJA_vpXoTF_S';
+const QUIZ_KEY = 'week1';
+const LS_NAME = 'aw1.student_name';
+const LS_ID = 'aw1.student_id';
+const SS_ADMIN = 'aw1.admin_session';
+const ADMIN = { on: false, token: null, user: null, expires: 0 };
+const M = { view: null, error: '', busy: false, nameEdit: false, students: null, studentsBusy: false, studentsErr: '', studentsDetail: '' };
+let pendingDay = null;
 
 const ICON = {
   lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
@@ -405,12 +454,10 @@ const ICON = {
   star: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.5 1.2 6.4L12 17.3l-5.7 3.1 1.2-6.4L2.8 9.5l6.4-.8z"/></svg>'
 };
 
-const BOSS_SVG = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10.5 19 L7 5.5 L18.5 12.5 Z" fill="var(--boss-terra)"/><path d="M37.5 19 L41 5.5 L29.5 12.5 Z" fill="var(--boss-terra)"/><path d="M9.5 21 Q9.5 10.5 24 10.5 Q38.5 10.5 38.5 21 V28 Q38.5 40.5 24 40.5 Q9.5 40.5 9.5 28 Z" fill="#f6efe2"/><ellipse cx="17.5" cy="23.5" rx="3.2" ry="3.6" fill="#2b211a"/><ellipse cx="30.5" cy="23.5" rx="3.2" ry="3.6" fill="#2b211a"/><path d="M16.5 31.5 Q24 36.5 31.5 31.5" fill="none" stroke="#2b211a" stroke-width="2.6" stroke-linecap="round"/><path d="M14 16.5 L20.5 18.5 M34 16.5 L27.5 18.5" stroke="#2b211a" stroke-width="2.2" stroke-linecap="round"/></svg>';
-
 /* ───────── time helpers (KST) ───────── */
 function kstDayIdx(ts){ return Math.floor((ts + KST_OFF) / DAY_MS); }
 function unlockTs(day){ return START_KST + (day - 1) * DAY_MS; }
-function isUnlocked(day){ return Date.now() >= unlockTs(day); }
+function isUnlocked(day){ return ADMIN.on || Date.now() >= unlockTs(day); }
 function todayDay(){
   const d = kstDayIdx(Date.now()) - kstDayIdx(START_KST) + 1;
   return (d >= 1 && d <= 7) ? d : null;
@@ -434,12 +481,14 @@ function loadRecords(){
     }catch(e){}
   }
 }
-function saveRecord(day, answers, score){
+function saveRecord(day, answers, order, choiceMaps, score){
   const prev = records[day] || {};
   const best = Math.max(prev.best || 0, score);
   const rec = {
     best: best,
     last: answers.slice(),
+    order: order.slice(),
+    choiceMaps: choiceMaps.map(m => m.slice()),
     score: score,
     done: day === 7 ? best === 10 : true,
     at: Date.now()
@@ -447,6 +496,29 @@ function saveRecord(day, answers, score){
   records[day] = rec;
   try{ localStorage.setItem(KEY(day), JSON.stringify(rec)); }catch(e){}
   return rec;
+}
+/* older records saved before shuffling have no order/choiceMaps: fall back to the original order */
+function recOrder(rec){
+  return (rec && Array.isArray(rec.order) && rec.order.length === 10) ? rec.order : [0,1,2,3,4,5,6,7,8,9];
+}
+function recChoiceMap(rec, qIdx){
+  const m = (rec && Array.isArray(rec.choiceMaps)) ? rec.choiceMaps[qIdx] : null;
+  return (Array.isArray(m) && m.length === 4) ? m : [0,1,2,3];
+}
+/* Fisher–Yates shuffle — fresh question order and A/B/C/D order for every attempt */
+function shuffle(arr){
+  const a = arr.slice();
+  for(let i = a.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
+function makeOrder(){ return shuffle([0,1,2,3,4,5,6,7,8,9]); }
+function makeChoiceMaps(){
+  const maps = [];
+  for(let i = 0; i < 10; i++) maps[i] = shuffle([0,1,2,3]);
+  return maps;
 }
 function isDone(day){ return !!(records[day] && records[day].done); }
 function doneCount(){ let n = 0; for(let d = 1; d <= 7; d++) if(isDone(d)) n++; return n; }
@@ -465,9 +537,10 @@ function wrongIds(day, answers){
 const S = {
   screen: 'home',   // home | quiz | bossIntro | review | result | victory | defeat
   day: null,
-  qi: 0,
-  answers: [],
-  bossHp: 10,
+  qi: 0,            // current position in the shuffled question order
+  order: [],        // shuffled question indices for this attempt
+  choiceMaps: [],   // per question index: shuffled original choice indices (A,B,C,D)
+  answers: [],      // per question index: chosen original choice index
   reviewFilter: 'all',
   flash: null       // 'hit' | 'miss'
 };
@@ -482,6 +555,246 @@ function toast(msg){
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
 }
 function scrollTop(){ window.scrollTo(0, 0); }
+
+/* ───────── student identity · admin session · remote progress ───────── */
+function esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function getStudentName(){ try{ return String(localStorage.getItem(LS_NAME) || '').trim(); }catch(e){ return ''; } }
+function newStudentId(){
+  try{ if(window.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID(); }catch(e){}
+  return 'sid-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+}
+function getStudentId(){
+  try{
+    let id = localStorage.getItem(LS_ID);
+    if(!id){ id = newStudentId(); localStorage.setItem(LS_ID, id); }
+    return id;
+  }catch(e){ return ''; }
+}
+function setStudentName(name){
+  const v = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 20);
+  try{ localStorage.setItem(LS_NAME, v); }catch(e){}
+  return v;
+}
+function saveAdminSession(){
+  try{ sessionStorage.setItem(SS_ADMIN, JSON.stringify({ token: ADMIN.token, user: ADMIN.user, expires_at: ADMIN.expires })); }catch(e){}
+}
+function loadAdminSession(){
+  try{
+    const raw = sessionStorage.getItem(SS_ADMIN);
+    if(!raw) return;
+    const s = JSON.parse(raw);
+    if(s && s.token && s.expires_at > Date.now() && s.user && s.user.role === 'admin'){
+      ADMIN.on = true; ADMIN.token = s.token; ADMIN.user = s.user; ADMIN.expires = s.expires_at;
+    }
+  }catch(e){}
+}
+function clearAdminSession(){
+  ADMIN.on = false; ADMIN.token = null; ADMIN.user = null; ADMIN.expires = 0;
+  try{ sessionStorage.removeItem(SS_ADMIN); }catch(e){}
+}
+function sbHeaders(token){
+  return { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + (token || SUPABASE_KEY), 'Content-Type': 'application/json' };
+}
+function submitProgress(day, score, rec){
+  if(ADMIN.on) return;
+  const name = getStudentName();
+  const sid = getStudentId();
+  if(!name || !sid || !rec) return;
+  const body = { p_quiz_key: QUIZ_KEY, p_student_id: sid, p_student_name: name, p_day: day, p_score: score, p_best_score: rec.best || score, p_done: !!rec.done };
+  try{
+    fetch(SUPABASE_URL + '/rest/v1/rpc/submit_anatomy_quiz_progress', {
+      method: 'POST', headers: sbHeaders(), body: JSON.stringify(body), keepalive: true
+    }).catch(() => {});
+  }catch(e){}
+}
+function submitAllLocal(){
+  for(let d = 1; d <= 7; d++){
+    const r = records[d];
+    if(r && typeof r.score === 'number') submitProgress(d, r.score, r);
+  }
+}
+function adminBarHtml(){
+  return '<section class="admin-bar" role="status"><span class="ab-txt">운영자 미리보기 모드 · 날짜 잠금 해제됨</span>' +
+    '<span class="ab-btns"><button class="btn small secondary" type="button" data-act="adminStudents">수강생 현황</button>' +
+    '<button class="btn small secondary" type="button" data-act="adminLogout">로그아웃</button></span></section>';
+}
+function adminStripHtml(){
+  return '<div class="admin-strip" role="status"><span>운영자 미리보기 모드 · 날짜 잠금 해제됨</span>' +
+    '<span><button class="linklike" type="button" data-act="adminStudents">수강생 현황</button> · <button class="linklike" type="button" data-act="adminLogout">로그아웃</button></span></div>';
+}
+
+/* ───────── modal sheets: 이름 · 운영자 로그인 · 수강생 현황 ───────── */
+const modalEl = document.getElementById('modal');
+function focusModal(){
+  setTimeout(() => {
+    try{
+      const id = M.view === 'name' ? 'nameInput' : (M.view === 'login' ? 'loginEmail' : null);
+      if(id){ const el = document.getElementById(id); if(el) el.focus(); }
+    }catch(e){}
+  }, 30);
+}
+function closeModal(){
+  const wasName = M.view === 'name';
+  M.view = null; M.error = ''; M.busy = false;
+  renderModal();
+  if(wasName && pendingDay != null){ const d = pendingDay; pendingDay = null; openDay(d); }
+}
+function renderModal(){
+  if(!modalEl) return;
+  modalEl.innerHTML = modalHtml();
+  if(M.view) focusModal();
+}
+function modalHtml(){
+  if(!M.view) return '';
+  let inner = '';
+  if(M.view === 'name') inner = nameModalHtml();
+  else if(M.view === 'login') inner = loginModalHtml();
+  else if(M.view === 'students') inner = studentsModalHtml();
+  return '<div class="sheet-back" data-act="modalClose"></div><section class="sheet" role="dialog" aria-modal="true">' + inner + '</section>';
+}
+function nameModalHtml(){
+  const cur = M.nameEdit ? getStudentName() : '';
+  return '<div class="sheet-head"><h2>' + (M.nameEdit ? '이름 바꾸기' : '이름을 알려주세요') + '</h2>' +
+      '<button class="sheet-x" type="button" data-act="modalClose" aria-label="닫기">×</button></div>' +
+    '<p class="sheet-desc">' + (M.nameEdit ? '진도 기록에 표시되는 이름입니다.' : '진도와 점수를 기록하고, 복습할 때 이어서 볼 수 있도록 이름을 씁니다. 수업 확인용으로만 쓰여요.') + '</p>' +
+    '<form id="nameForm" class="sheet-form" autocomplete="off" novalidate>' +
+      '<label class="fld"><span>이름</span><input id="nameInput" name="name" type="text" maxlength="20" placeholder="예) 홍길동" value="' + esc(cur) + '"></label>' +
+      '<p class="form-err" role="alert">' + esc(M.error || '') + '</p>' +
+      '<div class="btn-stack">' +
+        '<button class="btn primary" type="submit">저장</button>' +
+        '<button class="btn secondary" type="button" data-act="modalClose">' + (M.nameEdit ? '취소' : '나중에') + '</button>' +
+      '</div>' +
+    '</form>';
+}
+function loginModalHtml(){
+  return '<div class="sheet-head"><h2>운영자 로그인</h2>' +
+      '<button class="sheet-x" type="button" data-act="modalClose" aria-label="닫기">×</button></div>' +
+    '<p class="sheet-desc">도립 웹앱 운영자 계정으로 로그인하면 7일차까지 미리 볼 수 있고, 수강생 현황을 확인할 수 있습니다.</p>' +
+    '<form id="loginForm" class="sheet-form" autocomplete="off" novalidate>' +
+      '<label class="fld"><span>이메일</span><input id="loginEmail" name="email" type="email" inputmode="email" placeholder="name@example.com" autocomplete="username" value="' + esc(M.loginEmail || '') + '"></label>' +
+      '<label class="fld"><span>비밀번호</span><input id="loginPw" name="password" type="password" autocomplete="current-password"></label>' +
+      '<p class="form-err" role="alert">' + esc(M.error || '') + '</p>' +
+      '<div class="btn-stack">' +
+        '<button class="btn primary" type="submit"' + (M.busy ? ' disabled' : '') + '>' + (M.busy ? '확인하는 중…' : '로그인') + '</button>' +
+        '<button class="btn secondary" type="button" data-act="modalClose">닫기</button>' +
+      '</div>' +
+    '</form>';
+}
+function studentsModalHtml(){
+  let body = '';
+  if(M.studentsBusy){
+    body = '<div class="st-loading">불러오는 중…</div>';
+  } else if(M.studentsErr){
+    body = '<div class="st-err"><b>' + esc(M.studentsErr) + '</b>' + (M.studentsDetail ? '<p>' + esc(M.studentsDetail) + '</p>' : '') + '</div>';
+  } else if(M.students && M.students.length){
+    body = '<div class="st-list">' + M.students.map(st => {
+      let cells = '';
+      for(let d = 1; d <= 7; d++){
+        const s = st.days[d];
+        const cls = 'st-day' + (s ? (s.done ? ' done' : ' attempt') : '');
+        cells += '<span class="' + cls + '"><small>' + d + '일차</small><b>' + (s ? (s.best_score + '/10') : '–') + '</b></span>';
+      }
+      return '<article class="st-card"><div class="st-top"><b class="st-name">' + esc(st.name) + '</b>' +
+        '<span class="st-meta">완료 ' + st.doneDays + ' / 7 · 최고 합 ' + st.totalBest + ' / 70</span></div>' +
+        '<div class="st-days">' + cells + '</div></article>';
+    }).join('') + '</div>';
+  } else {
+    body = '<div class="st-empty">아직 제출된 기록이 없습니다.<br>수강생이 이름을 등록하고 문제를 풀면 여기에 표시돼요.</div>';
+  }
+  return '<div class="sheet-head"><h2>수강생 현황</h2>' +
+      '<button class="sheet-x" type="button" data-act="modalClose" aria-label="닫기">×</button></div>' +
+    '<p class="sheet-desc">1주차 용어 챌린지 · 일차별 최고 점수 (10점 만점)</p>' +
+    body +
+    '<div class="btn-stack"><button class="btn secondary" type="button" data-act="studentsRefresh"' + (M.studentsBusy ? ' disabled' : '') + '>새로고침</button></div>';
+}
+
+async function adminLogin(email, password){
+  M.busy = true; M.error = '';
+  renderModal();
+  try{
+    const r = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=password', {
+      method: 'POST', headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, password: password })
+    });
+    const data = await r.json().catch(() => null);
+    if(!r.ok || !data || !data.access_token){
+      const desc = (data && (data.error_description || data.msg || data.error)) || '';
+      if(/invalid login credentials|invalid_grant/i.test(desc)) throw new Error('이메일 또는 비밀번호가 올바르지 않습니다.');
+      throw new Error('로그인에 실패했습니다.' + (desc ? ' (' + desc + ')' : ''));
+    }
+    const pr = await fetch(SUPABASE_URL + '/rest/v1/profiles?id=eq.' + encodeURIComponent(data.user.id) + '&select=id,email,name,role', {
+      headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + data.access_token }
+    });
+    const prof = await pr.json().catch(() => null);
+    const row = Array.isArray(prof) ? prof[0] : null;
+    if(!pr.ok || !row || row.role !== 'admin') throw new Error('운영자 권한이 있는 계정만 로그인할 수 있습니다.');
+    ADMIN.on = true; ADMIN.token = data.access_token; ADMIN.user = row;
+    ADMIN.expires = Date.now() + (Number(data.expires_in) || 3600) * 1000;
+    saveAdminSession();
+    M.busy = false; M.error = ''; M.view = null;
+    render();
+    toast('운영자 미리보기 모드로 로그인했습니다');
+  }catch(err){
+    M.busy = false;
+    M.error = (err && err.message) || '로그인에 실패했습니다.';
+    renderModal();
+  }
+}
+
+async function loadStudents(){
+  M.studentsBusy = true; M.studentsErr = ''; M.studentsDetail = '';
+  renderModal();
+  try{
+    if(!ADMIN.on || !ADMIN.token) throw new Error('운영자 로그인이 필요합니다.');
+    let rows = null;
+    const r = await fetch(SUPABASE_URL + '/rest/v1/rpc/admin_list_anatomy_quiz_progress', {
+      method: 'POST', headers: sbHeaders(ADMIN.token), body: JSON.stringify({ p_quiz_key: QUIZ_KEY })
+    });
+    if(r.ok){ rows = await r.json().catch(() => null); }
+    else {
+      const j = await r.json().catch(() => null);
+      const r2 = await fetch(SUPABASE_URL + '/rest/v1/anatomy_quiz_progress?quiz_key=eq.' + encodeURIComponent(QUIZ_KEY) + '&select=student_id,student_name,day,score,best_score,done,updated_at&order=student_name.asc,day.asc', { headers: sbHeaders(ADMIN.token) });
+      if(r2.ok){ rows = await r2.json().catch(() => null); }
+      else {
+        const msg = (j && (j.message || j.hint)) || '';
+        if(/could not find the function|does not exist|schema/i.test(msg)) throw new Error('SCHEMA_MISSING');
+        throw new Error(msg || '불러오지 못했습니다.');
+      }
+    }
+    if(!Array.isArray(rows)) throw new Error('응답 형식이 올바르지 않습니다.');
+    const byId = new Map();
+    for(const row of rows){
+      if(!row || !row.student_id) continue;
+      let st = byId.get(row.student_id);
+      if(!st){ st = { id: row.student_id, name: String(row.student_name || '이름 없음'), days: {}, doneDays: 0, totalBest: 0 }; byId.set(row.student_id, st); }
+      st.name = String(row.student_name || st.name);
+      const d = Number(row.day);
+      if(d >= 1 && d <= 7){
+        st.days[d] = { best_score: Number(row.best_score) || 0, score: Number(row.score) || 0, done: !!row.done };
+      }
+    }
+    const list = [...byId.values()].map(st => {
+      let dn = 0, tot = 0;
+      for(let d = 1; d <= 7; d++){ if(st.days[d]){ tot += st.days[d].best_score; if(st.days[d].done) dn++; } }
+      st.doneDays = dn; st.totalBest = tot;
+      return st;
+    }).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    M.students = list; M.studentsBusy = false;
+  }catch(err){
+    M.studentsBusy = false;
+    const code = (err && err.message) || '';
+    if(code === 'SCHEMA_MISSING'){
+      M.studentsErr = '수강생 현황 저장소가 아직 준비되지 않았습니다.';
+      M.studentsDetail = 'Supabase SQL Editor에서 Dorip/quiz/week1/schema.sql을 실행하면 켜집니다.';
+    }else{
+      M.studentsErr = '수강생 현황을 불러오지 못했습니다.';
+      M.studentsDetail = code;
+    }
+  }
+  renderModal();
+}
 
 /* ───────── rendering: home ───────── */
 function bannerHtml(){
@@ -503,8 +816,8 @@ function bannerHtml(){
         '<div class="banner-text"><div class="b-main">' + msg + '</div>' +
         '<div class="b-sub">완료한 날은 아래에서 복습할 수 있어요</div></div></section>';
     }
-    const nm = td === 7 ? '오늘은 7일차 · 최종 보스전' : '오늘은 ' + td + '일차 — 아직 안 풀었어요';
-    const sub = td === 7 ? '보스 체력을 0으로 만들면 격파!' : '10문제면 오늘 몫은 끝나요';
+    const nm = td === 7 ? '오늘은 7일차 · 종합 10문제' : '오늘은 ' + td + '일차 — 아직 안 풀었어요';
+    const sub = td === 7 ? '1~6일차 전 범위 · 함정 10문제' : '10문제면 오늘 몫은 끝나요';
     return '<section class="banner today"><div class="b-ico">' + ICON.flag + '</div>' +
       '<div class="banner-text"><div class="b-main">' + nm + '</div><div class="b-sub">' + sub + '</div></div>' +
       '<button class="btn small terra" data-act="go" data-day="' + td + '">도전</button></section>';
@@ -518,7 +831,7 @@ function bannerHtml(){
   const firstPending = DAYS.find(d => !isDone(d.n));
   return '<section class="banner"><div class="b-ico">' + ICON.cal + '</div>' +
     '<div class="banner-text"><div class="b-main">7일차까지 모두 열렸어요</div>' +
-    '<div class="b-sub">' + (firstPending ? (firstPending.n + '일차가 아직 남아 있어요') : '보스전에 도전해 보세요') + '</div></div>' +
+    '<div class="b-sub">' + (firstPending ? (firstPending.n + '일차가 아직 남아 있어요') : '7일차 종합 10문제에 도전해 보세요') + '</div></div>' +
     (firstPending ? '<button class="btn small terra" data-act="go" data-day="' + firstPending.n + '">도전</button>' : '') + '</section>';
 }
 
@@ -558,25 +871,22 @@ function homeHtml(){
     let end = '';
     if(!unlocked){
       status = '<span class="chip lock">' + ICON.lock + dateLabel(n) + ' 오픈</span>';
-      end = 'D-' + Math.max(1, daysLeft(unlockTs(n)));
     } else if(doneN){
       status = '<span class="chip ' + (isBoss ? 'boss-score' : 'score') + '">' + (rec.best || 0) + ' / 10</span>' +
-               '<span class="chip ' + (isBoss ? 'boss-review' : 'review') + '">' + (isBoss ? '복습 · 재도전' : '복습하기') + '</span>';
+               '<span class="chip ' + (isBoss ? 'boss-review' : 'review') + '">복습하기</span>';
       end = ICON.chev;
     } else if(rec && Array.isArray(rec.last) && isBoss){
-      status = '<span class="chip boss-score">최고 ' + (rec.best || 0) + ' / 10</span><span class="chip boss-review">보스 재도전</span>';
+      status = '<span class="chip boss-score">최고 ' + (rec.best || 0) + ' / 10</span><span class="chip boss-review">다시 도전</span>';
       end = ICON.chev;
     } else {
-      status = isBoss ? '<span class="chip boss-go">보스전 도전</span>' : '<span class="chip ' + (n === td ? 'today-go' : 'go') + '">' + (n === td ? '오늘 도전 · 10문제' : '10문제 풀기') + '</span>';
+      status = '<span class="chip ' + (isBoss ? 'boss-go' : (n === td ? 'today-go' : 'go')) + '">10문제 풀기</span>';
       end = ICON.chev;
     }
 
     cards += '<button class="' + cls.join(' ') + '" data-act="go" data-day="' + n + '"' + (!unlocked ? ' aria-disabled="true"' : '') + '>' +
       '<span class="dc-num"><b>' + n + '</b><small>일차</small></span>' +
       '<span class="dc-main">' +
-        '<span class="dc-title">' + day.title + (n === td ? '<span class="today-tag">오늘</span>' : '') + '</span>' +
-        '<span class="dc-sub">' + day.sub + '</span>' +
-        '<span class="dc-status">' + status + '</span>' +
+        '<span class="dc-status">' + (n === td ? '<span class="today-tag">오늘</span>' : '') + status + '</span>' +
       '</span>' +
       '<span class="dc-end">' + end + '</span>' +
     '</button>';
@@ -585,6 +895,7 @@ function homeHtml(){
   return '<div class="home">' +
     '<header class="hero"><h1>1주차 용어 챌린지</h1>' +
       '<p class="hero-sub">물구나무 실전 기초해부학 · 하루 10문제, 7일 · 70문제</p></header>' +
+    (ADMIN.on ? adminBarHtml() : '') +
     bannerHtml() +
     '<section class="prog" aria-label="챌린지 진도">' +
       '<div class="prog-top"><div class="prog-count"><span class="prog-done">' + done + '</span><span class="prog-of">/ 7일 완료</span></div>' +
@@ -596,30 +907,40 @@ function homeHtml(){
     '<div class="days-head"><h2>7일 커리큘럼</h2><span>매일 0시(한국 시간) 오픈</span></div>' +
     '<div class="days-wrap">' + cards + '</div>' +
     '<p class="foot-note">다음 날짜는 한국 시간 0시에 열려요. 완료한 날짜는 점수를 잃지 않고 몇 번이든 다시 풀거나 틀린 문제만 모아 볼 수 있어요.</p>' +
+    '<footer class="quiz-foot">' +
+      '<span class="foot-who">' + (getStudentName() ? ('수강생 <b>' + esc(getStudentName()) + '</b> · <button class="linklike" type="button" data-act="editName">이름 바꾸기</button>') : ('아직 이름을 등록하지 않았어요 · <button class="linklike" type="button" data-act="editName">이름 등록</button>')) + '</span>' +
+      (ADMIN.on ? '<span>운영자 로그인됨</span>' : '<button class="linklike foot-admin" type="button" data-act="adminOpen">운영자</button>') +
+    '</footer>' +
   '</div>';
 }
 
 /* ───────── rendering: quiz ───────── */
+function correctCount(){
+  if(S.day == null || !Array.isArray(S.answers)) return 0;
+  let n = 0;
+  for(let i = 0; i < 10; i++){
+    if(S.answers[i] !== null && S.answers[i] !== undefined && S.answers[i] === QUESTIONS[S.day][i].a) n++;
+  }
+  return n;
+}
 function bossPanelHtml(){
-  const hp = S.bossHp;
+  const n = correctCount();
   return '<section class="boss-panel' + (S.flash === 'hit' ? ' hit' : S.flash === 'miss' ? ' miss' : '') + '" id="bossPanel">' +
     '<div class="bp-top">' +
-      '<span class="bp-ava">' + BOSS_SVG + '</span>' +
-      '<span><span class="bp-label">최종 보스</span><span class="bp-name" style="display:block">혼돈의 해부학자</span></span>' +
-      '<span class="bp-hp"><span>' + hp + '</span><small>보스 체력 / 10</small></span>' +
+      '<span><span class="bp-label">7일차 종합 점검</span><span class="bp-name" style="display:block">1~6일차 종합 · 10문제</span></span>' +
+      '<span class="bp-hp"><span>' + n + '</span><small>정답 / 10</small></span>' +
     '</div>' +
-    '<div class="hp-track" role="progressbar" aria-label="보스 체력" aria-valuemin="0" aria-valuemax="10" aria-valuenow="' + hp + '"><span class="hp-fill" style="width:' + (hp * 10) + '%"></span></div>' +
-    '<p class="bp-flavor">' + bossFlavor() + '</p>' +
-    (S.flash === 'hit' ? '<span class="dmg">-1</span>' : '') +
+    '<div class="hp-track" role="progressbar" aria-label="정답 진행" aria-valuemin="0" aria-valuemax="10" aria-valuenow="' + n + '"><span class="hp-fill" style="width:' + (n * 10) + '%"></span></div>' +
+    '<p class="bp-flavor">' + bossFlavor(n) + '</p>' +
   '</section>';
 }
-function bossFlavor(){
-  const last = S.flash;
-  if(last === 'hit') return '명중! 보스의 체력이 1 줄었어요.';
-  if(last === 'miss') return '빗나갔다! 보스 체력은 그대로입니다.';
-  if(S.bossHp === 0) return '보스의 체력이 바닥났어요.';
-  if(S.bossHp <= 3) return '보스가 흔들리고 있어요! 남은 체력 ' + S.bossHp + '.';
-  return '정답을 맞힐 때마다 보스의 체력이 1씩 줄어요.';
+function bossFlavor(n){
+  const base = '10문제 중 ' + n + '문제 정답.';
+  if(n === 10) return base + ' 모두 맞혔어요.';
+  if(S.flash === 'miss') return base + ' 틀린 문제는 결과에서 한 번 더 확인해요.';
+  if(S.flash === 'hit') return base + ' 진행 막대에 한 칸 더 채워졌어요.';
+  if(n === 0) return base + ' 정답을 맞히면 진행 막대가 채워져요.';
+  return base + ' 남은 문제도 차분히 풀어 보세요.';
 }
 
 function figHtml(img, maxClass){
@@ -630,30 +951,34 @@ function figHtml(img, maxClass){
 function quizHtml(){
   const day = S.day;
   const meta = DAYS[day - 1];
-  const q = QUESTIONS[day][S.qi];
-  const chosen = S.answers[S.qi];
+  const qIdx = S.order[S.qi];
+  const q = QUESTIONS[day][qIdx];
+  const map = S.choiceMaps[qIdx];
+  const chosen = S.answers[qIdx];
   const answered = chosen !== null && chosen !== undefined;
 
   let segs = '';
   for(let i = 0; i < 10; i++){
-    const a = S.answers[i];
+    const qi = S.order[i];
+    const a = S.answers[qi];
     let c = '';
-    if(a !== null && a !== undefined){ c = a === QUESTIONS[day][i].a ? 'ok' : 'no'; }
+    if(a !== null && a !== undefined){ c = a === QUESTIONS[day][qi].a ? 'ok' : 'no'; }
     if(i === S.qi && !answered) c = 'on';
     segs += '<i class="' + c + '"></i>';
   }
 
   let opts = '';
   for(let i = 0; i < 4; i++){
+    const oi = map[i];   // original option index shown as LETTERS[i]
     let cls = 'opt';
     let mark = '';
     if(answered){
-      if(i === q.a){ cls += ' correct'; mark = ICON.check; }
-      else if(i === chosen){ cls += ' wrong'; mark = ICON.x; }
+      if(oi === q.a){ cls += ' correct'; mark = ICON.check; }
+      else if(oi === chosen){ cls += ' wrong'; mark = ICON.x; }
       else cls += ' dim';
     }
     opts += '<button class="' + cls + '" data-act="pick" data-i="' + i + '"' + (answered ? ' disabled' : '') + '>' +
-      '<span class="k">' + LETTERS[i] + '</span><span class="t">' + q.opts[i] + '</span>' +
+      '<span class="k">' + LETTERS[i] + '</span><span class="t">' + q.opts[oi] + '</span>' +
       '<span class="mk">' + mark + '</span></button>';
   }
 
@@ -661,14 +986,13 @@ function quizHtml(){
   if(answered){
     const ok = chosen === q.a;
     const isBoss = day === 7;
-    let head, sub;
+    let head;
     if(ok){
-      head = ICON.check + '<span>' + (isBoss ? '명중! 보스에게 1 데미지' : '정답입니다!') + '</span>';
-      if(isBoss && S.bossHp === 0) head = ICON.check + '<span>마지막 일격! 보스 체력 0</span>';
+      head = ICON.check + '<span>' + (isBoss ? '정답!' : '정답입니다!') + '</span>';
     }else{
-      head = ICON.x + '<span>' + (isBoss ? '빗나갔다! 정답은 ' + q.opts[q.a] : '아쉬워요. 정답은 ' + q.opts[q.a]) + '</span>';
+      head = ICON.x + '<span>' + (isBoss ? '아쉬워요, 다시 확인해 보세요' : '아쉬워요. 정답은 ' + q.opts[q.a]) + '</span>';
     }
-    const nextLabel = S.qi < 9 ? '다음 문제' : (isBoss ? '전투 결과 보기' : '결과 보기');
+    const nextLabel = S.qi < 9 ? '다음 문제' : '결과 보기';
     fb = '<section class="fb ' + (ok ? 'ok' : 'no') + '" id="feedback">' +
       '<div class="fb-head">' + head + '</div>' +
       '<p class="fb-ex">' + q.ex + '</p>' +
@@ -679,7 +1003,7 @@ function quizHtml(){
   return '<div class="narrow">' +
     '<header class="q-top">' +
       '<button class="back-btn" data-act="home" aria-label="홈으로">' + ICON.back + '</button>' +
-      '<div class="q-head"><span class="q-daytag">' + day + '일차' + (day === 7 ? ' · 최종 보스전' : '') + '</span><span class="q-daytitle">' + meta.title + '</span></div>' +
+      '<div class="q-head"><span class="q-daytag">' + day + '일차' + (day === 7 ? ' · 종합 10문제' : '') + '</span><span class="q-daytitle">' + meta.title + '</span></div>' +
       '<div class="q-count">' + (S.qi + 1) + '<small> / 10</small></div>' +
     '</header>' +
     (day === 7 ? bossPanelHtml() : '') +
@@ -704,18 +1028,17 @@ function bossIntroHtml(){
   return '<div class="narrow">' +
     '<header class="q-top">' +
       '<button class="back-btn" data-act="home" aria-label="홈으로">' + ICON.back + '</button>' +
-      '<div class="q-head"><span class="q-daytag">7일차 · 최종 보스전</span><span class="q-daytitle">' + DAYS[6].title + '</span></div>' +
+      '<div class="q-head"><span class="q-daytag">7일차 · 종합 10문제</span><span class="q-daytitle">' + DAYS[6].title + '</span></div>' +
       '<div class="q-count"><small>10문제</small></div>' +
     '</header>' +
     '<section class="boss-hero">' +
-      '<div class="bh-ava">' + BOSS_SVG + '</div>' +
-      '<div class="bh-tag">최종 보스</div>' +
-      '<h2>혼돈의 해부학자</h2>' +
-      '<p>1~6일차 전 범위에서 고른 함정 문제 10개. 정답을 맞힐 때마다 보스의 체력이 1씩 줄고, 체력이 0이 되면 격파입니다. 한 문제라도 틀리면 체력이 남으니 다시 도전해야 해요.</p>' +
-      '<div class="bh-hp"><span class="pips">' + pips + '</span><span>체력</span><b>10</b></div>' +
-      (hasLast && !isDone(7) ? '<p class="boss-defeat-note">지난 도전 최고 점수 ' + (rec.best || 0) + ' / 10 · 남은 체력 ' + (10 - (rec.best || 0)) + '</p>' : '') +
+      '<div class="bh-tag">7일차</div>' +
+      '<h2>' + DAYS[6].title + '</h2>' +
+      '<p>1~6일차 전 범위에서 고른 함정 문제 10개. 문제와 보기 순서는 도전할 때마다 새로 섞입니다. 10문제를 모두 맞히면 7일차 완주예요.</p>' +
+      '<div class="bh-hp"><span class="pips">' + pips + '</span><span>10문제</span></div>' +
+      (hasLast && !isDone(7) ? '<p class="boss-defeat-note">지난 도전 최고 점수 ' + (rec.best || 0) + ' / 10</p>' : '') +
       '<div class="btn-stack">' +
-        '<button class="btn mustard" data-act="bossStart">' + (hasLast && !isDone(7) ? '다시 도전' : '전투 시작') + '</button>' +
+        '<button class="btn mustard" data-act="bossStart">' + (hasLast && !isDone(7) ? '다시 도전' : '10문제 시작하기') + '</button>' +
         (hasLast ? '<button class="btn ghost-dark" data-act="review" data-day="7">' + (wrongN ? '틀린 문제 ' + wrongN + '개 복습하기' : '지난 문제 다시 보기') + '</button>' : '') +
       '</div>' +
       '<button class="link-btn" data-act="home">홈으로 돌아가기</button>' +
@@ -765,11 +1088,11 @@ function victoryHtml(){
   return '<div class="narrow"><section class="ending victory">' +
     '<div class="burst" aria-hidden="true"></div>' + conf +
     '<div class="score-seal boss-seal perfect"><b>10</b><span>/10</span></div>' +
-    '<h2>최종 보스 격파!</h2>' +
-    '<p class="end-msg">' + (totalDone === 7 ? '혼돈의 해부학자를 물리쳤어요. 1주차 용어 70문제를 모두 마쳤습니다.' : '혼돈의 해부학자를 물리쳤어요. 아직 안 푼 날짜가 ' + (7 - totalDone) + '일 있어요. 마저 채우면 7일 완주!') + '</p>' +
-    '<div class="end-stats"><span>보스전 10 / 10</span><span>완료 ' + totalDone + ' / 7일</span><span>최고 점수 ' + (rec.best || 10) + ' / 10</span></div>' +
+    '<h2>7일차 10/10 완주!</h2>' +
+    '<p class="end-msg">' + (totalDone === 7 ? '1주차 70문제를 모두 마쳤습니다.' : '아직 안 푼 날짜가 ' + (7 - totalDone) + '일 있어요. 마저 채우면 1주차 70문제 완주!') + '</p>' +
+    '<div class="end-stats"><span>7일차 종합 10 / 10</span><span>완료 ' + totalDone + ' / 7일</span><span>최고 점수 ' + (rec.best || 10) + ' / 10</span></div>' +
     '<div class="btn-stack">' +
-      '<button class="btn mustard" data-act="review" data-day="7">보스전 복습하기</button>' +
+      '<button class="btn mustard" data-act="review" data-day="7">7일차 복습하기</button>' +
       '<button class="btn secondary" data-act="home">홈으로</button>' +
     '</div>' +
   '</section></div>';
@@ -777,13 +1100,12 @@ function victoryHtml(){
 
 function defeatHtml(){
   const rec = records[7];
-  const hpLeft = 10 - (rec ? rec.score : 0);
   const wrongN = rec ? wrongIds(7, rec.last).length : 0;
   return '<div class="narrow"><section class="ending defeat">' +
     '<div class="score-seal boss-seal"><b>' + rec.score + '</b><span>/10</span></div>' +
-    '<h2>보스 체력이 ' + hpLeft + ' 남았어요</h2>' +
-    '<p class="end-msg">정답 ' + rec.score + ' / 10 — 보스의 체력을 0으로 만들어야 격파입니다. 틀린 문제를 복습하고 다시 도전해 보세요.</p>' +
-    '<div class="end-stats"><span>이번 도전 ' + rec.score + ' / 10</span><span>최고 점수 ' + rec.best + ' / 10</span><span>남은 체력 ' + hpLeft + '</span></div>' +
+    '<h2>7일차 완료 — ' + rec.score + '/10</h2>' +
+    '<p class="end-msg">10문제를 모두 맞히면 7일차 완주예요. 틀린 문제를 복습하고 다시 도전해 보세요.</p>' +
+    '<div class="end-stats"><span>이번 도전 ' + rec.score + ' / 10</span><span>최고 점수 ' + rec.best + ' / 10</span><span>완주 기준 10 / 10</span></div>' +
     '<div class="btn-stack">' +
       (wrongN ? '<button class="btn primary" data-act="review" data-day="7">틀린 문제 ' + wrongN + '개 복습하기</button>' : '') +
       '<button class="btn ' + (wrongN ? 'secondary' : 'primary') + '" data-act="bossStart">다시 도전</button>' +
@@ -798,23 +1120,27 @@ function reviewHtml(){
   const rec = records[day];
   const meta = DAYS[day - 1];
   if(!rec || !Array.isArray(rec.last)){ return homeHtml(); }
+  const order = recOrder(rec);
   const wrongs = wrongIds(day, rec.last);
   const list = [];
-  for(let i = 0; i < 10; i++){
-    if(S.reviewFilter === 'wrong' && wrongs.indexOf(i) === -1) continue;
-    const q = QUESTIONS[day][i];
-    const pick = rec.last[i];
+  for(let pos = 0; pos < 10; pos++){
+    const qIdx = order[pos];
+    if(S.reviewFilter === 'wrong' && wrongs.indexOf(qIdx) === -1) continue;
+    const q = QUESTIONS[day][qIdx];
+    const map = recChoiceMap(rec, qIdx);
+    const pick = rec.last[qIdx];
     const ok = pick === q.a;
     let opts = '';
     for(let k = 0; k < 4; k++){
+      const oi = map[k];
       let cls = '', tag = '';
-      if(k === q.a){ cls = 'correct'; tag = '정답'; }
-      else if(k === pick){ cls = 'wrong'; tag = '내 선택'; }
+      if(oi === q.a){ cls = 'correct'; tag = '정답'; }
+      else if(oi === pick){ cls = 'wrong'; tag = '내 선택'; }
       else cls = 'dim';
-      opts += '<li class="' + cls + '"><span class="rk">' + LETTERS[k] + '</span><span>' + q.opts[k] + '</span>' + (tag ? '<span class="rv-tag">' + tag + '</span>' : '') + '</li>';
+      opts += '<li class="' + cls + '"><span class="rk">' + LETTERS[k] + '</span><span>' + q.opts[oi] + '</span>' + (tag ? '<span class="rv-tag">' + tag + '</span>' : '') + '</li>';
     }
     list.push('<article class="rv-card">' +
-      '<div class="rv-top"><span class="rv-no">' + (i + 1) + '</span><span class="rv-badge ' + (ok ? 'ok' : 'no') + '">' + (ok ? '정답' : '틀림') + '</span></div>' +
+      '<div class="rv-top"><span class="rv-no">' + (pos + 1) + '</span><span class="rv-badge ' + (ok ? 'ok' : 'no') + '">' + (ok ? '정답' : '틀림') + '</span></div>' +
       '<div class="rv-q">' + q.q + '</div>' +
       figHtml(q.img) +
       '<ul class="rv-opts">' + opts + '</ul>' +
@@ -829,7 +1155,7 @@ function reviewHtml(){
   return '<div class="narrow">' +
     '<header class="q-top">' +
       '<button class="back-btn" data-act="home" aria-label="홈으로">' + ICON.back + '</button>' +
-      '<div class="q-head"><span class="q-daytag">' + day + '일차 복습' + (isBoss ? ' · 최종 보스전' : '') + '</span><span class="q-daytitle">' + meta.title + '</span></div>' +
+      '<div class="q-head"><span class="q-daytag">' + day + '일차 복습' + (isBoss ? ' · 종합 10문제' : '') + '</span><span class="q-daytitle">' + meta.title + '</span></div>' +
       '<div class="q-count">' + rec.score + '<small> / 10</small></div>' +
     '</header>' +
     '<div class="rv-summary"><span>이번 풀이 ' + rec.score + ' / 10</span><span>최고 점수 ' + rec.best + ' / 10</span><span>틀린 문제 ' + wrongs.length + '개</span></div>' +
@@ -856,7 +1182,9 @@ function render(){
     case 'defeat': html = defeatHtml(); break;
     default: html = homeHtml();
   }
+  if(ADMIN.on && S.screen !== 'home') html = adminStripHtml() + html;
   app.innerHTML = html;
+  renderModal();
   if(S.flash){
     // keep the animation class for this paint only
     const f = S.flash;
@@ -870,8 +1198,9 @@ function goHome(){ S.screen = 'home'; S.day = null; S.flash = null; render(); sc
 function startQuiz(day){
   S.day = day;
   S.qi = 0;
+  S.order = makeOrder();              // Fisher–Yates: fresh question order per attempt
+  S.choiceMaps = makeChoiceMaps();    // Fisher–Yates: fresh A/B/C/D order per question
   S.answers = new Array(10).fill(null);
-  S.bossHp = 10;
   S.flash = null;
   S.screen = 'quiz';
   render(); scrollTop();
@@ -901,14 +1230,15 @@ function openDay(day){
 }
 
 function pick(i){
-  if(S.answers[S.qi] !== null && S.answers[S.qi] !== undefined) return;
+  const qIdx = S.order[S.qi];
+  if(S.answers[qIdx] !== null && S.answers[qIdx] !== undefined) return;
   if(!isUnlocked(S.day)) return; // never answer a locked day
-  const q = QUESTIONS[S.day][S.qi];
-  S.answers[S.qi] = i;
-  const ok = i === q.a;
+  const q = QUESTIONS[S.day][qIdx];
+  const orig = S.choiceMaps[qIdx][i];
+  S.answers[qIdx] = orig;
+  const ok = orig === q.a;
   if(S.day === 7){
-    if(ok){ S.bossHp = Math.max(0, S.bossHp - 1); S.flash = 'hit'; }
-    else { S.flash = 'miss'; }
+    S.flash = ok ? 'hit' : 'miss';
   }
   render();
   requestAnimationFrame(() => {
@@ -918,7 +1248,8 @@ function pick(i){
 }
 
 function nextQuestion(){
-  if(S.answers[S.qi] === null || S.answers[S.qi] === undefined) return;
+  const curIdx = S.order[S.qi];
+  if(S.answers[curIdx] === null || S.answers[curIdx] === undefined) return;
   if(S.qi < 9){
     S.qi++;
     S.flash = null;
@@ -928,7 +1259,8 @@ function nextQuestion(){
   }
   const day = S.day;
   const score = S.answers.filter((a, i) => a === QUESTIONS[day][i].a).length;
-  saveRecord(day, S.answers, score);
+  const rec = saveRecord(day, S.answers, S.order, S.choiceMaps, score);
+  submitProgress(day, score, rec);
   if(day === 7){
     S.screen = score === 10 ? 'victory' : 'defeat';
   }else{
@@ -938,12 +1270,17 @@ function nextQuestion(){
   scrollTop();
 }
 
-app.addEventListener('click', (ev) => {
-  const el = ev.target.closest('[data-act]');
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest ? ev.target.closest('[data-act]') : null;
   if(!el) return;
   const act = el.getAttribute('data-act');
   const day = el.getAttribute('data-day') ? Number(el.getAttribute('data-day')) : null;
-  if(act === 'go'){ openDay(day); }
+  if(act === 'go'){
+    if(!getStudentName() && !ADMIN.on){
+      pendingDay = day; M.view = 'name'; M.nameEdit = false; M.error = ''; renderModal(); return;
+    }
+    openDay(day);
+  }
   else if(act === 'pick'){ pick(Number(el.getAttribute('data-i'))); }
   else if(act === 'next'){ nextQuestion(); }
   else if(act === 'home'){ goHome(); }
@@ -951,10 +1288,51 @@ app.addEventListener('click', (ev) => {
   else if(act === 'retry'){ startQuiz(S.day); }
   else if(act === 'bossStart'){ startQuiz(7); }
   else if(act === 'filter'){ S.reviewFilter = el.getAttribute('data-filter'); render(); }
+  else if(act === 'editName'){ M.view = 'name'; M.nameEdit = true; M.error = ''; renderModal(); }
+  else if(act === 'adminOpen'){ M.view = 'login'; M.error = ''; M.busy = false; renderModal(); }
+  else if(act === 'adminLogout'){ clearAdminSession(); M.view = null; toast('운영자 로그아웃했습니다'); if(S.screen !== 'home'){ S.screen = 'home'; S.day = null; } render(); }
+  else if(act === 'adminStudents'){ M.view = 'students'; M.students = null; M.studentsErr = ''; renderModal(); loadStudents(); }
+  else if(act === 'studentsRefresh'){ loadStudents(); }
+  else if(act === 'modalClose'){ closeModal(); }
+});
+
+document.addEventListener('submit', (ev) => {
+  const f = ev.target;
+  if(!f || !f.id) return;
+  if(f.id === 'nameForm'){
+    ev.preventDefault();
+    const input = document.getElementById('nameInput');
+    const v = String(input ? input.value : '').trim().replace(/\s+/g, ' ');
+    if(!v){ M.error = '이름을 입력해 주세요.'; renderModal(); return; }
+    if(v.length > 20){ M.error = '이름은 20자 이내로 적어 주세요.'; renderModal(); return; }
+    setStudentName(v);
+    getStudentId();
+    M.error = ''; M.nameEdit = false; M.view = null;
+    render();
+    submitAllLocal();
+    toast('이름을 저장했습니다');
+    if(pendingDay != null){ const d = pendingDay; pendingDay = null; openDay(d); }
+  }else if(f.id === 'loginForm'){
+    ev.preventDefault();
+    const em = document.getElementById('loginEmail');
+    const pw = document.getElementById('loginPw');
+    const email = String(em ? em.value : '').trim();
+    const password = String(pw ? pw.value : '');
+    if(!email || !password){ M.error = '이메일과 비밀번호를 모두 입력해 주세요.'; renderModal(); return; }
+    M.loginEmail = email;
+    adminLogin(email, password);
+  }
+});
+
+document.addEventListener('keydown', (ev) => {
+  if(ev.key === 'Escape' && M.view){ closeModal(); }
 });
 
 /* ───────── boot ───────── */
+loadAdminSession();
 loadRecords();
+if(getStudentName()) getStudentId();
+if(!getStudentName() && !ADMIN.on){ M.view = 'name'; M.nameEdit = false; }
 render();
 </script>
 </body>
