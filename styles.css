@@ -1047,6 +1047,25 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
   min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .slot-section-title b { color: var(--accent); font-weight: 800; font-variant-numeric: tabular-nums; }
+/* 맨 위 '총 예약 N명 (오전 X · 오후 Y)' 요약 줄 — 버튼 없이 요약만.
+   아래 밑줄은 바로 밑 '오전 · X명' 구역 머리글이 그립니다. */
+.slot-summary {
+  grid-column: 1 / -1;
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 4px;
+  margin-bottom: -4px; padding: 0 2px;
+  font-size: 12.5px; font-weight: 750; color: var(--text-dim); letter-spacing: -0.01em;
+}
+.slot-summary-title { white-space: nowrap; }
+.slot-summary-title b { color: var(--accent); font-weight: 800; font-variant-numeric: tabular-nums; }
+/* 괄호 속 오전·오후 인원 — 한 단계 작고 가볍게, 보조 색으로(다크 6.5:1 · 라이트 5.5:1) */
+.slot-summary-sub {
+  font-size: 11px; font-weight: 500; color: var(--muted); letter-spacing: 0;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .slot-summary-sub { color: #6b6256; }
+}
+:root[data-theme="light"] .slot-summary-sub { color: #6b6256; }
 /* 구역 머리글 오른쪽 끝 — 「오전/오후 전체 출석」 작은 알약 버튼 */
 .attend-all-period {
   flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;

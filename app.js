@@ -2112,7 +2112,7 @@
     const morningSlots = slots.filter((s) => (Number(s.start_hour) || 0) < BREAK_START_HOUR);
     const afternoonSlots = slots.filter((s) => (Number(s.start_hour) || 0) >= BREAK_START_HOUR);
     /* 구역 머리글 한 줄(구역 이름 + 오른쪽 끝의 작은 전체 출석 버튼) —
-       총 예약 줄과 '오후 · N명' 줄이 같은 모양을 씁니다. */
+       '오전 · N명' 줄과 '오후 · N명' 줄이 같은 모양을 씁니다. */
     const periodBtn = (key, label, count) => count
       ? '<button class="attend-all-period" type="button" data-attend-all-period="' + key + '">' +
           label + ' 전체 출석 <b>(' + count + ')</b></button>'
@@ -2122,16 +2122,20 @@
         '<span class="slot-section-title">' + titleHtml + '</span>' +
         (tailHtml || '') +
       '</div>';
-    /* 총 예약(오전·오후)은 첫 구역 머리글에 합쳐 보여 줍니다 —
-       폰트 크기·색은 기존 구역 머리글(.slot-section-head)과 같게 맞춥니다.
-       아직 「예약됨」 예약이 있는 기간의 전체 출석 버튼을 그 기간 머리글 오른쪽 끝에 붙입니다:
-       오전은 '총 예약' 줄, 오후는 브레이크 타임 아래 '오후 · N명' 줄. */
-    const totalHead = sectionHead(
-      '총 예약 <b>' + totalCount + '</b>명 · 오전 <b>' + morningRes.length + '</b> · 오후 <b>' + afternoonRes.length + '</b>',
-      periodBtn('am', '오전', bookedAm.length)
-    );
+    /* 맨 위 요약 줄 — '총 예약 N명'은 그대로 두고, 오전·오후 인원은 옆에 괄호 속에
+       작게 씁니다(.slot-summary-sub). 이 줄에는 버튼을 두지 않습니다.
+       '오전 전체 출석' 버튼은 바로 아래 '오전 · X명' 머리글 오른쪽 끝에 붙습니다
+       (브레이크 타임 아래 '오후 · Y명' 줄과 같은 모양). */
+    const totalHead =
+      '<div class="slot-summary">' +
+        '<span class="slot-summary-title">총 예약 <b>' + totalCount + '</b>명</span>' +
+        '<span class="slot-summary-sub">(오전 ' + morningRes.length + ' · 오후 ' + afternoonRes.length + ')</span>' +
+      '</div>';
     const parts = [];
     if (slots.length) parts.push(totalHead);
+    if (morningSlots.length || bookedAm.length) {
+      parts.push(sectionHead('오전 · <b>' + morningRes.length + '</b>명', periodBtn('am', '오전', bookedAm.length)));
+    }
     if (morningSlots.length) {
       parts.push(morningSlots.map(slotCardHtml).join(''));
     }
@@ -2139,11 +2143,9 @@
       parts.push('<div class="slot-break" role="separator" aria-label="브레이크 타임 13시부터 17시">' +
         '<span>브레이크 타임 (13:00~17:00)</span></div>');
     }
-    if (afternoonSlots.length) {
-      if (morningSlots.length || bookedPm.length) {
-        parts.push(sectionHead('오후 · <b>' + afternoonRes.length + '</b>명', periodBtn('pm', '오후', bookedPm.length)));
-      }
-      parts.push(afternoonSlots.map(slotCardHtml).join(''));
+    if (afternoonSlots.length || bookedPm.length) {
+      parts.push(sectionHead('오후 · <b>' + afternoonRes.length + '</b>명', periodBtn('pm', '오후', bookedPm.length)));
+      if (afternoonSlots.length) parts.push(afternoonSlots.map(slotCardHtml).join(''));
     }
     list.innerHTML = parts.join('');
     applyAdminDayFocus(list);
