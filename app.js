@@ -130,6 +130,9 @@
     adminTab: 'schedule',
     adminDate: null,
     adminFocus: null,      // 알림 딥링크로 찾아온 예약자/가입 신청자 강조 대상
+    adminStripCentered: false,       // 관리 날짜 칩 — 화면에 들어와 오늘을 가운데에 맞췄는지
+    adminStripCenterPending: false,  // '오늘' 버튼 — 오늘 칩을 가운데로 맞출 차례인지
+    adminStripReveal: false,         // ‹ › · 날짜 입력으로 옮겼을 때 선택 칩을 최소한만 보이게 할지
     adminDay: null,
     adminLoading: false,
     adminMembers: null,
@@ -467,6 +470,7 @@
       if (input) input.value = link.date;
       const blockDate = $('#blockDate');
       if (blockDate) blockDate.value = link.date;
+      state.adminStripReveal = true;
     }
     if (link.tab) state.adminTab = link.tab;
     if (link.pending) {
@@ -528,6 +532,10 @@
     if (route === 'my') renderMy();
     if (route === 'guide') renderGuide();
     if (route === 'admin') {
+      /* 관리 화면에 새로 들어오면 날짜 칩을 오늘 가운데로 한 번 맞춘 뒤 시작합니다. */
+      state.adminStripCentered = false;
+      state.adminStripCenterPending = false;
+      state.adminStripReveal = false;
       /* 알림에서 온 주소(#/admin?tab=...&date=...)면 탭·날짜·필터를 먼저 맞춘 뒤 그립니다. */
       applyAdminHashParams();
       renderAdmin();
@@ -1266,39 +1274,119 @@
     }
   }
 
-  /* 관리자 날짜 칩 — 선택한 날짜(처음엔 오늘)를 가운데에 두고 앞뒤로 보여 줍니다 */
+  /* 관리자 날짜 칩 — 오늘을 기준으로 앞뒤로 넉넉한 날짜(오늘 -21일 ~ +60일)를 한 벌만 그려 두고,
+     날짜를 눌러도 칩 줄을 다시 그리거나 가운데로 옮기지 않습니다(사용자가 자유롭게 스크롤).
+     · 관리 화면에 처음 들어올 때 한 번, 오늘 칩을 가로 가운데에 맞춥니다.
+     · '오늘' 버튼을 누르면 오늘로 선택하고 오늘 칩을 가로 가운데에 맞춥니다.
+     · ‹ › · 날짜 입력으로 옮긴 날짜가 화면 밖이면 그 칩이 보이는 만큼만 최소한으로 움직입니다. */
+  const ADMIN_STRIP_BACK_DAYS = 21;
+  const ADMIN_STRIP_FWD_DAYS = 60;
+
+  function adminStripChip(strip, iso) {
+    if (!strip) return null;
+    const chips = strip.querySelectorAll('.date-chip');
+    for (let i = 0; i < chips.length; i++) {
+      if (chips[i].getAttribute('data-admin-date') === iso) return chips[i];
+    }
+    return null;
+  }
+
+  /* 칩 하나를 가로 스크롤 안 가운데에 맞춥니다 (세로 스크롤은 건드리지 않음) */
+  function centerAdminStripChip(strip, chip, smooth) {
+    if (!strip || !chip || !strip.clientWidth) return false;
+    const stripRect = strip.getBoundingClientRect();
+    const chipRect = chip.getBoundingClientRect();
+    const max = Math.max(0, strip.scrollWidth - strip.clientWidth);
+    const left = Math.max(0, Math.min(max,
+      strip.scrollLeft + (chipRect.left + chipRect.width / 2) - (stripRect.left + stripRect.width / 2)));
+    if (smooth && strip.scrollTo) {
+      try { strip.scrollTo({ left: left, behavior: 'smooth' }); return true; } catch (err) { /* 바로 이동 */ }
+    }
+    strip.scrollLeft = left;
+    return true;
+  }
+
+  /* 선택 칩이 가로 스크롤 밖으로 완전히 벗어났을 때만 보이는 자리까지 최소한으로 움직입니다 */
+  function revealAdminStripChip(strip, chip) {
+    if (!strip || !chip || !strip.clientWidth) return;
+    const stripRect = strip.getBoundingClientRect();
+    const chipRect = chip.getBoundingClientRect();
+    const pad = 8;
+    if (chipRect.left < stripRect.left) strip.scrollLeft -= (stripRect.left - chipRect.left) + pad;
+    else if (chipRect.right > stripRect.right) strip.scrollLeft += (chipRect.right - stripRect.right) + pad;
+  }
+
   function renderAdminDateStrip() {
     const strip = $('#adminDateStrip');
     if (!strip) return;
     const today = (state.overview && state.overview.today) || toIso(new Date());
     const base = state.adminDate || today;
-    let html = '';
-    for (let i = -7; i <= 13; i++) {
-      const iso = addDaysIso(base, i);
-      const dow = weekdayOf(iso);
-      const holiday = koreanHoliday(iso);
-      const red = isKoreanRedDay(iso);
-      const active = base === iso;
-      const label = iso === today ? '오늘' : (holiday ? holiday.label : WEEKDAYS[dow]);
-      const title = fmtLong(iso) + (holiday ? ' · ' + holiday.name : '');
-      html += '<button class="date-chip' + (active ? ' is-active' : '') +
-        (red ? ' is-red-day' : '') +
-        '" type="button" role="tab" aria-selected="' + (active ? 'true' : 'false') +
-        '" title="' + escapeHtml(title) + '" data-admin-date="' + iso + '">' +
-        '<b>' + label + '</b><strong>' + parseIso(iso).getDate() + '</strong></button>';
+    const offset = Math.round((parseIso(base) - parseIso(today)) / 86400000) || 0;
+    const sameAnchor = strip.getAttribute('data-anchor') === today && !!strip.children.length;
+    let minOff = sameAnchor ? Number(strip.getAttribute('data-min-off')) : -ADMIN_STRIP_BACK_DAYS;
+    let maxOff = sameAnchor ? Number(strip.getAttribute('data-max-off')) : ADMIN_STRIP_FWD_DAYS;
+    if (!isFinite(minOff)) minOff = -ADMIN_STRIP_BACK_DAYS;
+    if (!isFinite(maxOff)) maxOff = ADMIN_STRIP_FWD_DAYS;
+    /* 날짜 입력으로 이 범위 밖(예: 한 달 전)을 고르면 그 날까지 칩을 넓힙니다. */
+    let expanded = false;
+    if (offset < minOff) { minOff = offset - 7; expanded = true; }
+    if (offset > maxOff) { maxOff = offset + 21; expanded = true; }
+    const needsBuild = !sameAnchor || expanded;
+
+    if (needsBuild) {
+      let html = '';
+      for (let i = minOff; i <= maxOff; i++) {
+        const iso = addDaysIso(today, i);
+        const dow = weekdayOf(iso);
+        const holiday = koreanHoliday(iso);
+        const red = isKoreanRedDay(iso);
+        const label = iso === today ? '오늘' : (holiday ? holiday.label : WEEKDAYS[dow]);
+        const title = fmtLong(iso) + (holiday ? ' · ' + holiday.name : '');
+        html += '<button class="date-chip' + (red ? ' is-red-day' : '') +
+          '" type="button" role="tab" aria-selected="false"' +
+          '" title="' + escapeHtml(title) + '" data-admin-date="' + iso + '">' +
+          '<b>' + label + '</b><strong>' + parseIso(iso).getDate() + '</strong></button>';
+      }
+      strip.innerHTML = html;
+      strip.setAttribute('data-anchor', today);
+      strip.setAttribute('data-min-off', String(minOff));
+      strip.setAttribute('data-max-off', String(maxOff));
     }
-    strip.innerHTML = html;
-    /* 선택한 날짜 칩을 가로 스크롤 안 가운데에 둡니다 (세로 스크롤은 건드리지 않음) */
-    if (strip.clientWidth) {
-      const centerActive = () => {
-        const chip = strip.querySelector('.date-chip.is-active');
-        if (!chip || !strip.clientWidth) return;
-        const stripRect = strip.getBoundingClientRect();
-        const chipRect = chip.getBoundingClientRect();
-        strip.scrollLeft += (chipRect.left + chipRect.width / 2) - (stripRect.left + stripRect.width / 2);
-      };
-      centerActive();
-      if (window.requestAnimationFrame) requestAnimationFrame(centerActive);
+
+    /* 활성 표시만 바꿉니다 — innerHTML 을 다시 쓰지 않아 스크롤 위치가 그대로입니다. */
+    const chips = strip.querySelectorAll('.date-chip');
+    for (let i = 0; i < chips.length; i++) {
+      const active = chips[i].getAttribute('data-admin-date') === base;
+      chips[i].classList.toggle('is-active', active);
+      chips[i].setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+
+    const activeChip = adminStripChip(strip, base);
+    const todayChip = adminStripChip(strip, today);
+
+    if (!state.adminStripCentered) {
+      /* 화면에 처음 들어올 때 — 오늘을 가운데에 두고 시작 (한 번만) */
+      if (todayChip && centerAdminStripChip(strip, todayChip, false)) {
+        state.adminStripCentered = true;
+        if (window.requestAnimationFrame) {
+          requestAnimationFrame(() => {
+            if (state.adminStripCentered && !state.adminStripCenterPending) {
+              centerAdminStripChip(strip, todayChip, false);
+            }
+          });
+        }
+      }
+      return;
+    }
+    if (state.adminStripCenterPending) {
+      /* '오늘' 버튼 — 오늘 칩을 가운데로 */
+      state.adminStripReveal = false;
+      if (todayChip && centerAdminStripChip(strip, todayChip, true)) state.adminStripCenterPending = false;
+      return;
+    }
+    if (activeChip && (needsBuild || state.adminStripReveal)) {
+      state.adminStripReveal = false;
+      revealAdminStripChip(strip, activeChip);
     }
   }
 
@@ -1990,7 +2078,7 @@
       const privateTaken = !isPrivate && !!s.private_blocked;
       const bookedIds = bookedIdsOfSlot(s);
       const attendAll = bookedIds.length
-        ? '<button class="btn-mini is-ok" type="button" data-attend-all-hour="' + s.start_hour + '">전체 출석</button>'
+        ? '<button class="btn-mini is-ok" type="button" data-attend-all-slot="' + escapeHtml(slotKeyOf(s)) + '">전체 출석</button>'
         : '';
       const blockBtn = isPrivate ? '' :
         '<button class="btn-mini' + (blocked ? ' is-warn' : '') + '" type="button"' +
@@ -2216,6 +2304,18 @@
     if (dateEl && !dateEl.value) dateEl.value = toIso(new Date());
   }
 
+  /* 시간 칸 하나를 가리키는 열쇠 — 같은 시(時)에 일반 칸과 1:1 칸이 함께 있을 수 있어
+     (10:00 일반 + 10:30 1:1, 11:00 일반 + 11:00 1:1 계속) 시·분·종류까지로 구분합니다. */
+  function slotKeyOf(slot) {
+    return (Number(slot && slot.start_hour) || 0) + ':' +
+      (Number(slot && slot.start_minute) || 0) + ':' + ((slot && slot.slot_kind) || '');
+  }
+
+  function findAdminSlot(key) {
+    const slots = (state.adminDay && state.adminDay.slots) || [];
+    return slots.find((s) => slotKeyOf(s) === key) || null;
+  }
+
   /* 시간대 안에서 아직 「예약」 상태인 예약 id (중복 제거) */
   function bookedIdsOfSlot(slot) {
     const ids = [];
@@ -2273,10 +2373,10 @@
   }
 
   /* ---- 시간대 전체 출석 ---- */
-  async function attendAllInSlot(startHour) {
+  async function attendAllInSlot(slotKey) {
     const day = state.adminDay;
     if (!day) return;
-    const slot = (day.slots || []).find((s) => Number(s.start_hour) === Number(startHour));
+    const slot = findAdminSlot(slotKey);
     if (!slot) return;
 
     const ids = bookedIdsOfSlot(slot);
@@ -2285,9 +2385,10 @@
       return;
     }
 
+    const slotLabel = mmText((Number(slot.start_hour) || 0) * 60 + (Number(slot.start_minute) || 0));
     const ok = await askConfirm({
       eyebrow: '전체 출석',
-      title: hh(slot.start_hour) + ' 예약 ' + ids.length + '명을 모두 출석 처리할까요?',
+      title: slotLabel + ' 예약 ' + ids.length + '명을 모두 출석 처리할까요?',
       body: '아직 오지 않은 회원이 있으면 처리 후 「노쇼」로 따로 바꿔 주세요. 잘못 처리했을 때는 회원별로 「복구」를 눌러 되돌릴 수 있습니다.',
       okText: '전체 출석'
     });
@@ -4117,6 +4218,8 @@
         if (input) input.value = state.adminDate;
         const blockDate = $('#blockDate');
         if (blockDate) blockDate.value = state.adminDate;
+        /* 누른 칩만 활성으로 바꿉니다 — 칩 줄은 다시 그리지 않고 스크롤 위치도 그대로 둡니다. */
+        renderAdminDateStrip();
         loadAdminDay();
         return;
       }
@@ -4223,8 +4326,8 @@
       const manual = t.closest('[data-manual-hour]');
       if (manual) { openManualSheet(manual.getAttribute('data-manual-hour')); return; }
 
-      const attendAll = t.closest('[data-attend-all-hour]');
-      if (attendAll) { attendAllInSlot(attendAll.getAttribute('data-attend-all-hour')); return; }
+      const attendAll = t.closest('[data-attend-all-slot]');
+      if (attendAll) { attendAllInSlot(attendAll.getAttribute('data-attend-all-slot')); return; }
 
       const status = t.closest('[data-status][data-res]');
       if (status) {
@@ -4254,6 +4357,9 @@
         if (input) input.value = state.adminDate;
         const blockDate = $('#blockDate');
         if (blockDate) blockDate.value = state.adminDate;
+        /* 오늘로 선택하고 오늘 칩을 가로 가운데에 맞춥니다. */
+        state.adminStripCenterPending = true;
+        renderAdminDateStrip();
         loadAdminDay();
         return;
       }
@@ -4321,6 +4427,7 @@
         state.adminDate = v;
         const blockDate = $('#blockDate');
         if (blockDate) blockDate.value = v;
+        state.adminStripReveal = true;
         loadAdminDay();
       });
     }
@@ -4342,6 +4449,7 @@
     if (input) input.value = state.adminDate;
     const blockDate = $('#blockDate');
     if (blockDate) blockDate.value = state.adminDate;
+    state.adminStripReveal = true;
     loadAdminDay();
   }
 
