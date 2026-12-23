@@ -371,11 +371,11 @@ h1,h2,h3,p{margin:0}
 .admin-bar .btn.secondary{background:transparent;border-color:var(--boss-2);color:var(--boss-ink)}
 .admin-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--boss);color:var(--boss-ink);border-radius:12px;padding:8px 12px;margin-bottom:12px;max-width:560px;margin-left:auto;margin-right:auto;font-size:12px;font-weight:700}
 .admin-strip .linklike{color:var(--boss-terra);min-height:28px;padding:0 2px}
-.sheet-back{position:fixed;inset:0;background:rgba(24,17,12,.55);z-index:60}
-.sheet{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(100%,520px);max-height:88vh;overflow:auto;background:var(--paper);color:var(--ink);border-radius:24px 24px 0 0;border:1.5px solid var(--line);border-bottom:none;padding:18px 18px calc(20px + env(safe-area-inset-bottom));z-index:61;box-shadow:0 -18px 40px -20px rgba(0,0,0,.5)}
+.sheet-back{position:fixed;left:0;right:0;top:var(--vvt,0px);height:var(--vvh,100dvh);z-index:60;display:flex;align-items:flex-start;justify-content:center;padding:max(20px, calc(env(safe-area-inset-top) + 16px)) 16px 24px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:rgba(24,17,12,.55)}
+.sheet{position:relative;flex:0 0 auto;width:min(100%,520px);max-height:calc(var(--vvh,100dvh) - max(20px, calc(env(safe-area-inset-top) + 16px)) - 24px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:var(--paper);color:var(--ink);border-radius:24px;border:1.5px solid var(--line);padding:18px 18px 20px;z-index:61;box-shadow:0 18px 40px -20px rgba(0,0,0,.5)}
 .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
 .sheet-head h2{font-family:'Hahmlet',serif;font-size:20px;font-weight:700}
-.sheet-x{flex:none;width:44px;height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--paper);font-size:20px;line-height:1;color:var(--muted)}
+.sheet-x{flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;margin:0;border-radius:12px;border:1.5px solid var(--line);background:var(--paper);font-size:20px;line-height:1;color:var(--muted);cursor:pointer;-webkit-appearance:none;appearance:none}
 .sheet-desc{font-size:13.5px;line-height:1.55;color:var(--muted);margin:0 0 14px;word-break:keep-all}
 .sheet-form{display:flex;flex-direction:column;gap:12px}
 .fld{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--muted)}
@@ -399,6 +399,19 @@ h1,h2,h3,p{margin:0}
 .st-day.done{background:var(--mustard-pale);border-color:var(--mustard)}
 .st-day.done b{color:var(--ink)}
 .st-empty{text-align:center;padding:24px 12px;border:1.5px dashed var(--line-strong);border-radius:16px;color:var(--muted);font-size:14px;margin-bottom:12px}
+
+/* short visible area (iOS keyboard open): compact the sheet so the whole form — fields and buttons — fits above the keyboard */
+@media (max-height:560px){
+  .sheet-back{padding:max(12px, calc(env(safe-area-inset-top) + 8px)) 12px 12px}
+  .sheet{max-height:calc(var(--vvh,100dvh) - max(12px, calc(env(safe-area-inset-top) + 8px)) - 12px);padding:14px 16px}
+  .sheet-head{margin-bottom:2px}
+  .sheet-desc{font-size:12.5px;line-height:1.45;margin-bottom:8px}
+  .sheet-form{gap:8px}
+  .fld{gap:4px;font-size:12.5px}
+  .fld input{min-height:44px;padding:8px 12px}
+  .sheet .btn{min-height:44px;font-size:15px;border-radius:13px}
+  .sheet .btn-stack{gap:8px}
+}
 
 @media (min-width:820px){
   .app{max-width:920px;padding-top:28px}
@@ -627,6 +640,15 @@ function adminStripHtml(){
 
 /* ───────── modal sheets: 이름 · 운영자 로그인 · 수강생 현황 ───────── */
 const modalEl = document.getElementById('modal');
+/* iOS keyboard: anchor the sheet to the visible area (visualViewport) so the form never hides behind the keyboard */
+function syncViewport(){
+  const vv = window.visualViewport;
+  const h = vv ? vv.height : window.innerHeight;
+  const t = vv ? vv.offsetTop : 0;
+  const root = document.documentElement.style;
+  root.setProperty('--vvh', Math.round(h) + 'px');
+  root.setProperty('--vvt', Math.round(t) + 'px');
+}
 function focusModal(){
   setTimeout(() => {
     try{
@@ -652,7 +674,7 @@ function modalHtml(){
   if(M.view === 'name') inner = nameModalHtml();
   else if(M.view === 'login') inner = loginModalHtml();
   else if(M.view === 'students') inner = studentsModalHtml();
-  return '<div class="sheet-back" data-act="modalClose"></div><section class="sheet" role="dialog" aria-modal="true">' + inner + '</section>';
+  return '<div class="sheet-back" data-act="modalClose"><section class="sheet" role="dialog" aria-modal="true">' + inner + '</section></div>';
 }
 function nameModalHtml(){
   const cur = M.nameEdit ? getStudentName() : '';
@@ -1293,7 +1315,17 @@ document.addEventListener('click', (ev) => {
   else if(act === 'adminLogout'){ clearAdminSession(); M.view = null; toast('운영자 로그아웃했습니다'); if(S.screen !== 'home'){ S.screen = 'home'; S.day = null; } render(); }
   else if(act === 'adminStudents'){ M.view = 'students'; M.students = null; M.studentsErr = ''; renderModal(); loadStudents(); }
   else if(act === 'studentsRefresh'){ loadStudents(); }
-  else if(act === 'modalClose'){ closeModal(); }
+  else if(act === 'modalClose'){
+    if(el.classList.contains('sheet-back') && ev.target !== el) return;  /* click inside the sheet, not the backdrop */
+    closeModal();
+  }
+});
+
+document.addEventListener('focusin', (ev) => {
+  if(!M.view) return;
+  const el = ev.target;
+  if(!el || el.tagName !== 'INPUT') return;
+  setTimeout(() => { try{ el.scrollIntoView({block:'nearest'}); }catch(e){} }, 260);
 });
 
 document.addEventListener('submit', (ev) => {
@@ -1329,6 +1361,13 @@ document.addEventListener('keydown', (ev) => {
 });
 
 /* ───────── boot ───────── */
+syncViewport();
+window.addEventListener('resize', syncViewport);
+window.addEventListener('orientationchange', syncViewport);
+if(window.visualViewport){
+  window.visualViewport.addEventListener('resize', syncViewport);
+  window.visualViewport.addEventListener('scroll', syncViewport);
+}
 loadAdminSession();
 loadRecords();
 if(getStudentName()) getStudentId();
