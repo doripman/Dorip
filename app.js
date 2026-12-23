@@ -2003,6 +2003,12 @@
     const morningRes = dayRes.filter((r) => (Number(r.start_hour) || 0) < BREAK_START_HOUR);
     const afternoonRes = dayRes.filter((r) => (Number(r.start_hour) || 0) >= BREAK_START_HOUR);
     const totalCount = dayRes.length;
+    /* 아직 「예약됨」인 예약만(여러 시간 칸에 걸친 같은 예약은 한 번만) —
+       오전·오후 전체 출석 버튼을 보여 줄지 정합니다. 기준 시각(BREAK_START_HOUR)은
+       바로 위 '오전 X · 오후 Y' 숫자와 같은 기준입니다. */
+    const bookedDayRes = dayRes.filter((r) => r.status === 'booked');
+    const bookedAm = bookedDayRes.filter((r) => (Number(r.start_hour) || 0) < BREAK_START_HOUR);
+    const bookedPm = bookedDayRes.filter((r) => (Number(r.start_hour) || 0) >= BREAK_START_HOUR);
 
     if (!slots.length) {
       list.innerHTML = '';
@@ -2110,7 +2116,18 @@
         '<span class="slot-section-title">' + title + ' · <b>' + count + '</b>명</span>' +
       '</div>';
     /* 총 예약(오전·오후)은 버튼 아래 첫 구역 머리글에 합쳐 보여 줍니다 —
-       폰트 크기·색은 기존 구역 머리글(.slot-section-head)과 같게 맞춥니다. */
+       폰트 크기·색은 기존 구역 머리글(.slot-section-head)과 같게 맞춥니다.
+       그 아래에 아직 「예약됨」 예약이 있는 기간의 전체 출석 버튼을 나란히 둘을 붙입니다. */
+    const periodBtn = (key, label, count) => count
+      ? '<button class="attend-all-period" type="button" data-attend-all-period="' + key + '">' +
+          label + ' 전체 출석 <b>(' + count + ')</b></button>'
+      : '';
+    const attendRow = (bookedAm.length || bookedPm.length)
+      ? '<div class="day-attend-row">' +
+          periodBtn('am', '오전', bookedAm.length) +
+          periodBtn('pm', '오후', bookedPm.length) +
+        '</div>'
+      : '';
     const totalHead =
       '<div class="slot-section-head">' +
         '<span class="slot-section-title">총 예약 <b>' + totalCount + '</b>명' +
@@ -2118,6 +2135,7 @@
       '</div>';
     const parts = [];
     if (slots.length) parts.push(totalHead);
+    if (attendRow) parts.push(attendRow);
     if (morningSlots.length) {
       parts.push(morningSlots.map(slotCardHtml).join(''));
     }
@@ -2412,6 +2430,67 @@
       toast(done + '명을 출석으로 처리했고, ' + failed.length + '명은 바꾸지 못했습니다. (' + failed[0] + ')');
     } else {
       toast('출석으로 바꾸지 못했습니다. ' + failed[0]);
+    }
+
+    await loadAdminDay();
+    if (state.adminMembers) loadAdminMembers(true);
+  }
+
+  /* ---- 오전/오후 전체 출석 ---- */
+  async function attendAllInPeriod(period) {
+    const day = state.adminDay;
+    if (!day) return;
+    const isAm = period !== 'pm';
+    const periodLabel = isAm ? '오전' : '오후';
+
+    /* 그 날 모든 시간 칸(일반·1:1·계속 칸 포함)에서 아직 「예약됨」인 예약을 한 번씩만 모읍니다.
+       여러 시간에 걸친 예약(예: 10:30~13:30 1:1 수업)은 시작 시각(start_hour)으로만
+       오전·오후를 가르므로 오전에 한 번만 들어가고 오후에는 들어가지 않습니다. */
+    const ids = dayActiveReservations(day.slots || [])
+      .filter((r) => r.status === 'booked')
+      .filter((r) => isAm
+        ? (Number(r.start_hour) || 0) < BREAK_START_HOUR
+        : (Number(r.start_hour) || 0) >= BREAK_START_HOUR)
+      .map((r) => String(r.id));
+    if (!ids.length) {
+      toast('출석 처리할 예약이 없습니다.');
+      return;
+    }
+
+    const today = (state.overview && state.overview.today) || toIso(new Date());
+    const dayIso = String(day.date || state.adminDate || '').slice(0, 10);
+    const d = parseIso(dayIso);
+    const isToday = dayIso === today;
+    const dayLabel = isToday
+      ? '오늘'
+      : (d ? (d.getMonth() + 1) + '/' + String(d.getDate()).padStart(2, '0') : '');
+
+    const ok = await askConfirm({
+      eyebrow: periodLabel + ' 전체 출석',
+      title: dayLabel + ' ' + periodLabel + ' 예약 ' + ids.length + '명을 모두 출석 처리할까요?',
+      body: '아직 오지 않은 회원이 있으면 처리 후 「노쇼」로 따로 바꿔 주세요. 잘못 처리했을 때는 회원별로 「복구」를 눌러 되돌릴 수 있습니다.',
+      okText: periodLabel + ' 전체 출석'
+    });
+    if (!ok) return;
+
+    let done = 0;
+    const failed = [];
+    for (const id of ids) {
+      try {
+        const res = await rpc('admin_set_reservation_status', { p_reservation_id: id, p_status: 'attended' });
+        if (res && res.ok) done += 1;
+        else failed.push((res && res.message) || '알 수 없는 오류');
+      } catch (err) {
+        failed.push(authErrorText(err));
+      }
+    }
+
+    if (!failed.length) {
+      toast(periodLabel + ' ' + done + '명을 출석으로 처리했습니다.');
+    } else if (done) {
+      toast(periodLabel + ' ' + done + '명을 출석으로 처리했고, ' + failed.length + '명은 바꾸지 못했습니다. (' + failed[0] + ')');
+    } else {
+      toast(periodLabel + ' 출석으로 바꾸지 못했습니다. ' + failed[0]);
     }
 
     await loadAdminDay();
@@ -4325,6 +4404,9 @@
 
       const manual = t.closest('[data-manual-hour]');
       if (manual) { openManualSheet(manual.getAttribute('data-manual-hour')); return; }
+
+      const attendAllPeriod = t.closest('[data-attend-all-period]');
+      if (attendAllPeriod) { attendAllInPeriod(attendAllPeriod.getAttribute('data-attend-all-period')); return; }
 
       const attendAll = t.closest('[data-attend-all-slot]');
       if (attendAll) { attendAllInSlot(attendAll.getAttribute('data-attend-all-slot')); return; }
