@@ -1626,7 +1626,9 @@
       let reason = '';
       if (!pass && !adminFree) reason = '사용할 수 있는 수강권이 없습니다';
       else if (slot.blocked) reason = '예약이 차단된 시간입니다. 훈련소로 연락해 주세요';
-      else if (slot.cutoff) reason = '수업 1시간 전이라 예약이 마감되었습니다';
+      else if (slot.cutoff) reason = (String(slot.slot_date).slice(0, 10) >= '2027-01-01' && Number(slot.start_hour) === 9)
+        ? '오전 9시 수업은 전날 밤 10시에 예약이 마감됩니다'
+        : '수업 1시간 전이라 예약이 마감되었습니다';
       else if (!roomOk) reason = isTwo ? '두 시간 중 한 시간이 마감이거나 열려 있지 않습니다' : '정원이 찼습니다';
       const disabled = !!reason;
       if (!disabled) any = true;
