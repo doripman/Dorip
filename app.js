@@ -47,6 +47,12 @@
   /* 훈련 기록 — 한 페이지에 5개씩, 기본은 접힌 채로 */
   const HISTORY_PAGE_SIZE = 5;
 
+  /* 퀴즈 전용 테스트 계정 — 회원 목록·대기 목록·활동 알림에서 숨깁니다 (2026-12-31) */
+  const HIDDEN_QUIZ_TESTER_EMAIL = 'quiz-tester@dorip.local';
+  function isHiddenAccount(m) {
+    return !!m && String(m.email || '').trim().toLowerCase() === HIDDEN_QUIZ_TESTER_EMAIL;
+  }
+
   /* ---- 한국 달력 빨간날 (일요일 + 법정공휴일·대체공휴일) ----
     2026~2028년. 2026년부터 노동절(5/1)·제헌절(7/17)도 공휴일입니다.
     값은 [달력에 보이는 짧은 이름, 전체 이름] 입니다. */
@@ -137,6 +143,7 @@
     adminDay: null,
     adminLoading: false,
     adminMembers: null,
+    hiddenAccountIds: null,    // 숨긴 계정(퀴즈 테스터)의 profile id 목록
     adminPasses: null,
     adminBooked: null,
     adminBlocks: null,
@@ -154,6 +161,7 @@
     activityError: '',
     activitySeenBefore: '',
     activityUnread: 0,
+    activityHiddenTotal: 0,
     passCtx: null,
     passDoneOpen: false,
     nameCtx: null,
@@ -879,6 +887,7 @@
     state.selDate = null;
     state.videos = [];
     state.adminMembers = null;
+    state.hiddenAccountIds = null;
     state.adminPasses = null;
     state.adminBooked = null;
     state.adminDay = null;
@@ -2861,7 +2870,9 @@
         query(state.sb.from('passes').select('id,user_id,program_type,total_sessions,used_sessions,started_on,expires_on,duration_days,start_on_first_use,active,note').order('expires_on', { ascending: false })),
         query(state.sb.from('reservations').select('pass_id').eq('status', 'booked'))
       ]);
-      state.adminMembers = profiles || [];
+      const allProfiles = profiles || [];
+      state.hiddenAccountIds = allProfiles.filter(isHiddenAccount).map((m) => String(m.id));
+      state.adminMembers = allProfiles.filter((m) => !isHiddenAccount(m));
       state.adminPasses = passes || [];
       const counted = {};
       (booked || []).forEach((r) => {
@@ -3536,6 +3547,34 @@
     return !isAdmin(state.profile);
   }
 
+  /* 숨긴 계정(퀴즈 테스터)의 profile id 목록 — 회원 목록을 안 불렀어도 활동 알림을 거르기 위해 한 번만 받아 둡니다 */
+  async function ensureHiddenAccountIds() {
+    if (state.hiddenAccountIds) return state.hiddenAccountIds;
+    if (!state.sb || !isAdmin(state.profile)) return [];
+    try {
+      const rows = await query(state.sb.from('profiles').select('id,email').ilike('email', HIDDEN_QUIZ_TESTER_EMAIL));
+      state.hiddenAccountIds = (rows || []).filter(isHiddenAccount).map((m) => String(m.id));
+    } catch (err) {
+      /* 못 불러오면 다음에 다시 시도합니다 */
+    }
+    return state.hiddenAccountIds || [];
+  }
+
+  /* 숨긴 계정이 대상이거나 행위자인 활동 기록인지 */
+  function isHiddenActivityItem(item) {
+    if (!item) return false;
+    const ids = state.hiddenAccountIds || [];
+    const actor = item.actor_id == null ? '' : String(item.actor_id);
+    const target = item.target_user_id == null ? '' : String(item.target_user_id);
+    if ((actor && ids.indexOf(actor) !== -1) || (target && ids.indexOf(target) !== -1)) return true;
+    const detail = String(item.detail || '').trim().toLowerCase();
+    if (detail === HIDDEN_QUIZ_TESTER_EMAIL) return true;
+    const meta = (item.metadata && typeof item.metadata === 'object') ? item.metadata : {};
+    if (String(meta.email || '').trim().toLowerCase() === HIDDEN_QUIZ_TESTER_EMAIL) return true;
+    if (String(item.summary || '').toLowerCase().indexOf(HIDDEN_QUIZ_TESTER_EMAIL) !== -1) return true;
+    return false;
+  }
+
   function activityEventOf(item) {
     if (item && item.kind) {
       return MEMBER_ACTIVITY_EVENTS[item.kind] || { label: '알림', tone: 'member' };
@@ -3684,8 +3723,9 @@
         if (state.activityUnread) renderActivityUnread();
         return;
       }
+      await ensureHiddenAccountIds();
       const res = await rpc('admin_list_activity_logs', { p_category: null, p_limit: 60, p_offset: 0 });
-      const items = (res && res.items) || [];
+      const items = ((res && res.items) || []).filter((it) => !isHiddenActivityItem(it));
       const seen = activitySeenAt();
       const seenMs = seen ? new Date(seen).getTime() : 0;
       state.activityUnread = seenMs
@@ -3720,6 +3760,7 @@
     if (reset) {
       state.activity = [];
       state.activityOffset = 0;
+      state.activityHiddenTotal = 0;
       state.activityError = '';
       state.activitySeenBefore = member ? '' : activitySeenAt();
       if (list) list.innerHTML = '<li class="activity-loading">불러오는 중입니다…</li>';
@@ -3728,24 +3769,30 @@
 
     try {
       let res;
+      const reqOffset = reset ? 0 : state.activityOffset;
       if (member) {
         res = await rpc('member_list_activity_logs', {
           p_limit: pageSize,
-          p_offset: reset ? 0 : state.activityOffset
+          p_offset: reqOffset
         });
       } else {
+        await ensureHiddenAccountIds();
         const category = state.activityFilter === 'all' ? null : state.activityFilter;
         res = await rpc('admin_list_activity_logs', {
           p_category: category,
           p_limit: pageSize,
-          p_offset: reset ? 0 : state.activityOffset
+          p_offset: reqOffset
         });
       }
-      const items = (res && res.items) || [];
-      state.activityTotal = (res && res.total) || 0;
+      const rawItems = (res && res.items) || [];
+      const items = member ? rawItems : rawItems.filter((it) => !isHiddenActivityItem(it));
+      if (!member && items.length !== rawItems.length) {
+        state.activityHiddenTotal = (state.activityHiddenTotal || 0) + (rawItems.length - items.length);
+      }
+      state.activityTotal = Math.max(0, ((res && res.total) || 0) - (member ? 0 : (state.activityHiddenTotal || 0)));
       state.activityHasMore = !!(res && res.has_more);
       state.activity = reset ? items : state.activity.concat(items);
-      state.activityOffset = state.activity.length;
+      state.activityOffset = reqOffset + rawItems.length;
       if (member) {
         state.activitySeenBefore = (res && res.seen_at) || '';
         state.activityUnread = (res && res.unread) || 0;
