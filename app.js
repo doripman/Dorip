@@ -123,6 +123,7 @@
     bookingBusy: false,
     pendingCancel: null,
     historyOpen: false,
+    carOpen: false,
     historyPage: 1,
     historyPast: [],
     historyBusy: false,
@@ -1146,7 +1147,7 @@
     // 다른 값을 입력하는 중이면 건드리지 않습니다.
     if (document.activeElement !== input) input.value = car;
     const note = $('#carStateNote');
-    if (note) note.textContent = car ? '저장됨' : '';
+    if (note) note.textContent = car ? car + ' · 저장됨' : '';
     const clearBtn = $('#myCarClearBtn');
     if (clearBtn) clearBtn.hidden = !car;
   }
@@ -1519,6 +1520,15 @@
     const head = $('#historyToggle');
     if (body) body.hidden = !state.historyOpen;
     if (head) head.setAttribute('aria-expanded', state.historyOpen ? 'true' : 'false');
+  }
+
+  /* ---- 차량번호 — 접기/펼치기 (기본 접힘, 2026-12-31) ---- */
+  function setCarOpen(open) {
+    state.carOpen = !!open;
+    const body = $('#carBody');
+    const head = $('#carToggle');
+    if (body) body.hidden = !state.carOpen;
+    if (head) head.setAttribute('aria-expanded', state.carOpen ? 'true' : 'false');
   }
 
   function renderHistory() {
@@ -4349,6 +4359,8 @@
 
       /* 훈련 기록 — 접기/펼치기 · 페이지 이동 · 삭제 */
       if (t.closest('#historyToggle')) { setHistoryOpen(!state.historyOpen); return; }
+      /* 차량번호 — 접기/펼치기 */
+      if (t.closest('#carToggle')) { setCarOpen(!state.carOpen); return; }
       if (t.closest('#historyPrev')) { shiftHistoryPage(-1); return; }
       if (t.closest('#historyNext')) { shiftHistoryPage(1); return; }
       const hideRes = t.closest('[data-hide-res]');

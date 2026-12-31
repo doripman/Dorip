@@ -33,7 +33,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/DAEAM_LEE_TAE_JOON.woff2" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="styles.css?v=60" />
+<link rel="stylesheet" href="styles.css?v=61" />
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -475,27 +475,33 @@
           <p class="fineprint">유효기간은 결제일이 아니라 첫 수업(1회차)을 시작한 날부터 계산됩니다.</p>
         </section>
 
-        <!-- 차량번호(주차) — 한 번 적으면 예약마다 그대로 이어집니다 (2026-12-09) -->
+        <!-- 차량번호(주차) — 한 번 적으면 예약마다 그대로 이어집니다 (2026-12-09)
+             접었다 펼 수 있게 변경, 기본은 접힘 (2026-12-31) -->
         <section class="my-block" id="carBlock">
-          <div class="block-head">
-            <h3>차량번호</h3>
-            <span class="block-note" id="carStateNote"></span>
-          </div>
-          <form id="myCarForm" class="car-form" novalidate>
-            <label class="field">
-              <span>주차할 때 쓰는 차량번호</span>
-              <input type="text" name="car_number" maxlength="20" autocomplete="off" enterkeyhint="done" placeholder="예: 12가 3456" />
-            </label>
-            <p class="form-msg" data-msg role="alert"></p>
-            <!-- 안내 문구(왼쪽)와 [저장] 버튼(오른쪽)을 한 줄에 나란히 둡니다 (2026-12-10) -->
-            <div class="car-foot">
-              <span class="car-hint">107동 주변에 주차하시면 가장 가깝습니다.<br />'루나쿡' 간판 쪽 상가 입구로 들어오세요.</span>
-              <div class="car-actions">
-                <button class="btn btn-primary btn-sm" type="submit">저장</button>
-                <button class="btn btn-ghost btn-sm" type="button" id="myCarClearBtn" hidden>비우기</button>
+          <h3 class="car-head">
+            <button class="car-toggle" type="button" id="carToggle" aria-expanded="false" aria-controls="carBody">
+              <span class="car-title">차량번호</span>
+              <span class="block-note car-state" id="carStateNote"></span>
+              <span class="car-chevron" aria-hidden="true">▾</span>
+            </button>
+          </h3>
+          <div class="car-body" id="carBody" hidden>
+            <form id="myCarForm" class="car-form" novalidate>
+              <label class="field">
+                <span>주차할 때 쓰는 차량번호</span>
+                <input type="text" name="car_number" maxlength="20" autocomplete="off" enterkeyhint="done" placeholder="예: 12가 3456" />
+              </label>
+              <p class="form-msg" data-msg role="alert"></p>
+              <!-- 안내 문구(왼쪽)와 [저장] 버튼(오른쪽)을 한 줄에 나란히 둡니다 (2026-12-10) -->
+              <div class="car-foot">
+                <span class="car-hint">107동 주변에 주차하시면 가장 가깝습니다.<br />'루나쿡' 간판 쪽 상가 입구로 들어오세요.</span>
+                <div class="car-actions">
+                  <button class="btn btn-primary btn-sm" type="submit">저장</button>
+                  <button class="btn btn-ghost btn-sm" type="button" id="myCarClearBtn" hidden>비우기</button>
+                </div>
               </div>
-            </div>
-          </form>
+            </form>
+          </div>
         </section>
 
         <section class="my-block">
@@ -503,10 +509,11 @@
             <h3>예약하기</h3>
             <span class="block-note">오늘부터 2주</span>
           </div>
+          <p class="fineprint">각 요일 첫 수업은 전날 밤 10시까지 예약할 수 있습니다.<br />마감 이후 예약이 필요하신 경우 훈련소로 연락해 주세요.</p>
           <div class="date-strip" id="dateStrip" role="tablist" aria-label="예약 날짜"></div>
           <div class="slot-list" id="slotList"></div>
           <p class="empty" id="slotEmpty" hidden>이 날은 수업이 없습니다.</p>
-          <p class="fineprint">예약은 수업 시작 1시간 전까지 가능합니다. 2027년 1월부터 각 요일 첫 수업은 전날 밤 10시까지입니다.<br />마감 이후 예약이 필요하신 경우 훈련소로 연락해 주세요.</p>
+          <p class="fineprint">예약은 수업 시작 1시간 전까지 가능합니다.</p>
         </section>
 
         <section class="my-block">
@@ -983,6 +990,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
 <script src="config.js?v=22"></script>
-<script src="app.js?v=71"></script>
+<script src="app.js?v=72"></script>
 </body>
 </html>
