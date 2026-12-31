@@ -1395,6 +1395,15 @@
     return state.schedule.slots.filter((s) => String(s.slot_date).slice(0, 10) === dateIso);
   }
 
+  /* 2027년 1월부터 각 요일 첫 수업(그날 시간표의 가장 이른 시작 시각)은 전날 밤 10시 마감입니다. */
+  function isFirstClassSlot(slot) {
+    const dateIso = String(slot.slot_date).slice(0, 10);
+    if (dateIso < '2027-01-01') return false;
+    const hours = slotsFor(dateIso).map((s) => Number(s.start_hour));
+    if (!hours.length) return false;
+    return Number(slot.start_hour) === Math.min.apply(null, hours);
+  }
+
   function usablePass(program) {
     const passes = (state.overview && state.overview.passes) || [];
     return passes.find((p) => p.program_type === program && p.usable) || null;
@@ -1626,8 +1635,8 @@
       let reason = '';
       if (!pass && !adminFree) reason = '사용할 수 있는 수강권이 없습니다';
       else if (slot.blocked) reason = '예약이 차단된 시간입니다. 훈련소로 연락해 주세요';
-      else if (slot.cutoff) reason = (String(slot.slot_date).slice(0, 10) >= '2027-01-01' && Number(slot.start_hour) === 9)
-        ? '오전 9시 수업은 전날 밤 10시에 예약이 마감됩니다'
+      else if (slot.cutoff) reason = isFirstClassSlot(slot)
+        ? '각 요일 첫 수업은 전날 밤 10시에 예약이 마감됩니다'
         : '수업 1시간 전이라 예약이 마감되었습니다';
       else if (!roomOk) reason = isTwo ? '두 시간 중 한 시간이 마감이거나 열려 있지 않습니다' : '정원이 찼습니다';
       const disabled = !!reason;

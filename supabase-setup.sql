@@ -469,16 +469,21 @@ as $$
   select (p_date + make_interval(hours => p_hour)) at time zone 'Asia/Seoul';
 $$;
 
--- 회원 예약 마감 시각 (2026-12-30)
---   · 2027-01-01 이후 오전 9시 시작 수업: 그 전날 22:00 (Asia/Seoul)
---   · 그 밖: 수업 시작 1시간 전
+-- 회원 예약 마감 시각 (2026-12-31)
+--   · 2027-01-01 이후 각 요일 첫 수업(그날 시간표의 가장 이른 시작 시각): 그 전날 22:00 (Asia/Seoul)
+--   · 그 밖(2027년 이전 또는 그날 첫 수업이 아닌 시간): 수업 시작 1시간 전
+--   시간표(schedule_slots)를 조회하므로 stable.
 create or replace function public.slot_booking_cutoff_at(p_date date, p_hour integer)
 returns timestamptz
 language sql
-immutable
+stable
 as $$
   select case
-    when p_date >= date '2027-01-01' and p_hour = 9
+    when p_date >= date '2027-01-01'
+     and p_hour = (select min(s.start_hour)
+                     from public.schedule_slots s
+                    where s.version_id = public.schedule_version_for(p_date)
+                      and s.weekday = extract(dow from p_date)::smallint)
       then ((p_date - 1)::timestamp + time '22:00') at time zone 'Asia/Seoul'
     else public.slot_start_at(p_date, p_hour) - interval '1 hour'
   end;
@@ -1120,11 +1125,15 @@ begin
   end if;
 
   -- 회원은 수업 시작 1시간 전까지만 예약 (관리자는 1시간 이내라도 대신 예약할 수 있음)
-  --   2027-01-01부터 오전 9시 수업은 전날 밤 10시(22:00 KST)까지 예약할 수 있습니다.
+  --   2027-01-01부터 각 요일 첫 수업(그날 시간표의 가장 이른 시작 시각)은 전날 밤 10시(22:00 KST)까지 예약할 수 있습니다.
   if not public.is_admin() and public.slot_booking_cutoff_at(p_date, p_start_hour) <= now() then
     return jsonb_build_object('ok', false, 'code', 'cutoff',
-      'message', case when p_date >= date '2027-01-01' and p_start_hour = 9
-                      then '오전 9시 수업은 전날 밤 10시 이후에는 예약할 수 없습니다. 훈련소로 연락해 주세요.'
+      'message', case when p_date >= date '2027-01-01'
+                       and p_start_hour = (select min(s.start_hour)
+                                             from public.schedule_slots s
+                                            where s.version_id = public.schedule_version_for(p_date)
+                                              and s.weekday = extract(dow from p_date)::smallint)
+                      then '각 요일 첫 수업은 전날 밤 10시 이후에는 예약할 수 없습니다. 훈련소로 연락해 주세요.'
                       else '수업 1시간 전부터는 예약할 수 없습니다. 훈련소로 연락해 주세요.' end);
   end if;
 
