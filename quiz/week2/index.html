@@ -1158,7 +1158,8 @@ function detailHtml(q){
 
 function figHtml(img, maxClass){
   if(!img) return '';
-  return '<div class="q-fig"><img src="' + img + '" alt="문제 그림" loading="lazy"></div>';
+  var u = /^q\d+\.jpg$/.test(img) ? img + '?v=2' : img;
+  return '<div class="q-fig"><img src="' + u + '" alt="문제 그림" loading="lazy"></div>';
 }
 
 function quizHtml(){
