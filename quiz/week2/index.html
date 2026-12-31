@@ -125,6 +125,12 @@ h1,h2,h3,p{margin:0}
 .hero h1{font-family:'Hahmlet','Pretendard Variable','Pretendard',serif;font-weight:700;font-size:30px;line-height:1.2;letter-spacing:-.02em}
 .hero-sub{margin-top:6px;color:var(--muted);font-size:14px}
 
+/* ───── week switcher ───── */
+.wnav{display:flex;gap:4px;padding:4px;margin:0 0 12px;border:1.5px solid var(--line);border-radius:99px;background:var(--paper);box-shadow:var(--shadow)}
+.wnav a{flex:1;display:flex;align-items:center;justify-content:center;min-height:36px;padding:0 4px;border-radius:99px;font-size:13px;font-weight:700;letter-spacing:-.02em;white-space:nowrap;text-decoration:none;color:var(--muted)}
+.wnav a:active{transform:scale(.97)}
+.wnav a.on{background:var(--ink);color:var(--ink-btn)}
+
 .banner{display:flex;align-items:center;gap:12px;border-radius:18px;padding:14px 16px;margin-bottom:14px;border:1.5px solid var(--line);background:var(--paper);box-shadow:var(--shadow)}
 .banner.pre{background:var(--mustard-pale);border-color:var(--mustard)}
 .banner.today{background:var(--terra-pale);border-color:var(--terra)}
@@ -480,7 +486,7 @@ const QUIZ_KEY = 'anatomy-week2';
 const LS_NAME = 'aw2.student_name';
 const LS_ID = 'aw2.student_id';
 const SS_ADMIN = 'aw1.admin_session';   /* 1주차와 공용(localStorage) — 한 곳에서 로그인하면 1·2주차 모두 유지 */
-const ADMIN = { on: false, token: null, user: null, expires: 0, refreshToken: null };
+const ADMIN = { on: false, isFullAdmin: false, token: null, user: null, expires: 0, refreshToken: null };
 const ADMIN_REFRESH_MARGIN_MS = 60000;
 const ADMIN_REFRESH_RETRY_MS = 30000;
 let adminRefreshPromise = null;
@@ -634,10 +640,12 @@ function setSavedAdminEmail(email){
 function saveAdminSession(){
   try{ localStorage.setItem(SS_ADMIN, JSON.stringify({ token: ADMIN.token, refresh_token: ADMIN.refreshToken, user: ADMIN.user, expires_at: ADMIN.expires })); }catch(e){}
 }
+function canPreviewUser(u){ return !!(u && u.user_metadata && u.user_metadata.quiz_preview === true); }
+function canAdminEnter(u){ return !!(u && (u.role === 'admin' || canPreviewUser(u))); }
 function parseAdminSession(raw){
   try{
     const s = JSON.parse(raw);
-    if(!s || !s.token || !s.user || s.user.role !== 'admin') return null;
+    if(!s || !s.token || !s.user || !canAdminEnter(s.user)) return null;
     const live = Number(s.expires_at) > Date.now();
     if(!live && !s.refresh_token) return null;
     return s;
@@ -650,7 +658,7 @@ function loadAdminSession(){
   if(!raw) return;
   const s = parseAdminSession(raw);
   if(!s){ clearAdminSession(); return; }
-  ADMIN.on = true; ADMIN.token = s.token; ADMIN.user = s.user;
+  ADMIN.on = true; ADMIN.isFullAdmin = s.user.role === 'admin'; ADMIN.token = s.token; ADMIN.user = s.user;
   ADMIN.expires = Number(s.expires_at) || 0;
   ADMIN.refreshToken = s.refresh_token || null;
   if(legacy){
@@ -668,7 +676,7 @@ function loadAdminSession(){
   }
 }
 function clearAdminSession(){
-  ADMIN.on = false; ADMIN.token = null; ADMIN.user = null; ADMIN.expires = 0; ADMIN.refreshToken = null;
+  ADMIN.on = false; ADMIN.isFullAdmin = false; ADMIN.token = null; ADMIN.user = null; ADMIN.expires = 0; ADMIN.refreshToken = null;
   if(adminRefreshTimer){ clearTimeout(adminRefreshTimer); adminRefreshTimer = null; }
   try{ localStorage.removeItem(SS_ADMIN); }catch(e){}
   try{ sessionStorage.removeItem(SS_ADMIN); }catch(e){}
@@ -698,8 +706,8 @@ async function doRefreshAdminSession(){
     /* 다른 탭이 먼저 갱신해 저장소에 새 토큰이 들어와 있으면 그것을 이어 쓴다 */
     let stored = null;
     try{ stored = JSON.parse(localStorage.getItem(SS_ADMIN) || 'null'); }catch(e){}
-    if(stored && stored.refresh_token && stored.refresh_token !== rt && stored.token && Number(stored.expires_at) > Date.now() && stored.user && stored.user.role === 'admin'){
-      ADMIN.on = true; ADMIN.token = stored.token; ADMIN.refreshToken = stored.refresh_token; ADMIN.user = stored.user; ADMIN.expires = Number(stored.expires_at) || 0;
+    if(stored && stored.refresh_token && stored.refresh_token !== rt && stored.token && Number(stored.expires_at) > Date.now() && canAdminEnter(stored.user)){
+      ADMIN.on = true; ADMIN.isFullAdmin = stored.user.role === 'admin'; ADMIN.token = stored.token; ADMIN.refreshToken = stored.refresh_token; ADMIN.user = stored.user; ADMIN.expires = Number(stored.expires_at) || 0;
       scheduleAdminRefresh();
       return true;
     }
@@ -714,6 +722,7 @@ async function doRefreshAdminSession(){
     scheduleAdminRefresh(ADMIN_REFRESH_RETRY_MS);
     return false;
   }
+  const meta = (data.user && data.user.user_metadata) || (ADMIN.user && ADMIN.user.user_metadata) || {};
   let row = ADMIN.user;
   if(data.user && data.user.id){
     try{
@@ -723,15 +732,16 @@ async function doRefreshAdminSession(){
       if(pr.ok){
         const prof = await pr.json().catch(() => null);
         const r0 = Array.isArray(prof) ? prof[0] : null;
-        if(r0 && r0.role !== 'admin'){ clearAdminSession(); render(); return false; }
         if(r0) row = r0;
       }else if(pr.status === 401 || pr.status === 403){
         clearAdminSession(); render(); return false;
       }
     }catch(e){ /* 프로필 확인은 네트워크 오류 시 기존 운영자 정보 유지 */ }
   }
-  if(!row || row.role !== 'admin'){ clearAdminSession(); render(); return false; }
-  ADMIN.on = true; ADMIN.token = data.access_token; ADMIN.user = row;
+  if(!row) row = { email: (data.user && data.user.email) || '' };
+  row = Object.assign({}, row, { user_metadata: meta });
+  if(!canAdminEnter(row)){ clearAdminSession(); render(); return false; }
+  ADMIN.on = true; ADMIN.isFullAdmin = row.role === 'admin'; ADMIN.token = data.access_token; ADMIN.user = row;
   ADMIN.refreshToken = data.refresh_token || rt;
   ADMIN.expires = Date.now() + (Number(data.expires_in) || 3600) * 1000;
   saveAdminSession();
@@ -775,13 +785,15 @@ function submitAllLocal(){
   }
 }
 function adminBarHtml(){
-  return '<section class="admin-bar" role="status"><span class="ab-txt">운영자 미리보기 모드 · 날짜 잠금 해제됨</span>' +
-    '<span class="ab-btns"><button class="btn small secondary" type="button" data-act="adminStudents">수강생 현황</button>' +
+  const full = !!ADMIN.isFullAdmin;
+  return '<section class="admin-bar" role="status"><span class="ab-txt">' + (full ? '운영자 미리보기 모드 · 날짜 잠금 해제됨' : '테스트 미리보기 모드 · 7일차까지 열람 가능') + '</span>' +
+    '<span class="ab-btns">' + (full ? '<button class="btn small secondary" type="button" data-act="adminStudents">수강생 현황</button>' : '') +
     '<button class="btn small secondary" type="button" data-act="adminLogout">로그아웃</button></span></section>';
 }
 function adminStripHtml(){
-  return '<div class="admin-strip" role="status"><span>운영자 미리보기 모드 · 날짜 잠금 해제됨</span>' +
-    '<span><button class="linklike" type="button" data-act="adminStudents">수강생 현황</button> · <button class="linklike" type="button" data-act="adminLogout">로그아웃</button></span></div>';
+  const full = !!ADMIN.isFullAdmin;
+  return '<div class="admin-strip" role="status"><span>' + (full ? '운영자 미리보기 모드 · 날짜 잠금 해제됨' : '테스트 미리보기 모드 · 7일차까지 열람 가능') + '</span>' +
+    '<span>' + (full ? '<button class="linklike" type="button" data-act="adminStudents">수강생 현황</button> · ' : '') + '<button class="linklike" type="button" data-act="adminLogout">로그아웃</button></span></div>';
 }
 
 /* ───────── modal sheets: 이름 · 운영자 로그인 · 수강생 현황 ───────── */
@@ -843,7 +855,7 @@ function loginModalHtml(){
       '<button class="sheet-x" type="button" data-act="modalClose" aria-label="닫기">×</button></div>' +
     '<p class="sheet-desc">도립 웹앱 운영자 계정으로 로그인하면 7일차까지 미리 볼 수 있고, 수강생 현황을 확인할 수 있습니다.</p>' +
     '<form id="loginForm" class="sheet-form" autocomplete="off" novalidate>' +
-      '<label class="fld"><span>이메일</span><input id="loginEmail" name="email" type="email" inputmode="email" placeholder="name@example.com" autocomplete="username" value="' + esc(emailVal) + '"></label>' +
+      '<label class="fld"><span>이메일</span><input id="loginEmail" name="email" type="text" inputmode="email" placeholder="이메일 또는 admin" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" value="' + esc(emailVal) + '"></label>' +
       '<label class="fld"><span>비밀번호</span><input id="loginPw" name="password" type="password" autocomplete="current-password"></label>' +
       '<label class="chk"><input id="loginSaveEmail" name="saveEmail" type="checkbox"' + (saveChecked ? ' checked' : '') + '><span>이메일 저장하기</span></label>' +
       '<p class="form-err" role="alert">' + esc(M.error || '') + '</p>' +
@@ -881,7 +893,9 @@ function studentsModalHtml(){
     '<div class="btn-stack"><button class="btn secondary" type="button" data-act="studentsRefresh"' + (M.studentsBusy ? ' disabled' : '') + '>새로고침</button></div>';
 }
 
-async function adminLogin(email, password){
+async function adminLogin(rawInput, password){
+  const loginId = String(rawInput || '').trim();
+  const email = loginId.toLowerCase() === 'admin' ? 'quiz-tester@dorip.local' : loginId;
   M.busy = true; M.error = '';
   renderModal();
   try{
@@ -900,17 +914,21 @@ async function adminLogin(email, password){
     });
     const prof = await pr.json().catch(() => null);
     const row = Array.isArray(prof) ? prof[0] : null;
-    if(!pr.ok || !row || row.role !== 'admin') throw new Error('운영자 권한이 있는 계정만 로그인할 수 있습니다.');
-    ADMIN.on = true; ADMIN.token = data.access_token; ADMIN.user = row;
+    const meta = (data.user && data.user.user_metadata) || {};
+    const fullAdmin = !!(row && row.role === 'admin');
+    const previewUser = meta.quiz_preview === true;
+    if(!fullAdmin && !previewUser) throw new Error('운영자 권한이 있는 계정만 로그인할 수 있습니다.');
+    const userObj = Object.assign({}, row || { email: email }, { user_metadata: meta });
+    ADMIN.on = true; ADMIN.isFullAdmin = fullAdmin; ADMIN.token = data.access_token; ADMIN.user = userObj;
     ADMIN.refreshToken = data.refresh_token || null;
     ADMIN.expires = Date.now() + (Number(data.expires_in) || 3600) * 1000;
     saveAdminSession();
     scheduleAdminRefresh();
-    /* 이메일만 저장한다. 비밀번호는 절대 저장하지 않는다. */
-    if(M.saveEmail === false) setSavedAdminEmail(''); else setSavedAdminEmail(email);
+    /* 아이디·이메일만 저장한다. 비밀번호는 절대 저장하지 않는다. */
+    if(M.saveEmail === false) setSavedAdminEmail(''); else setSavedAdminEmail(loginId);
     M.busy = false; M.error = ''; M.view = null;
     render();
-    toast('운영자 미리보기 모드로 로그인했습니다');
+    toast(fullAdmin ? '운영자 미리보기 모드로 로그인했습니다' : '테스트 미리보기 모드로 로그인했습니다');
   }catch(err){
     M.busy = false;
     M.error = (err && err.message) || '로그인에 실패했습니다.';
@@ -922,10 +940,10 @@ async function loadStudents(){
   M.studentsBusy = true; M.studentsErr = ''; M.studentsDetail = '';
   renderModal();
   try{
-    if(!ADMIN.on || !ADMIN.token) throw new Error('운영자 로그인이 필요합니다.');
+    if(!ADMIN.on || !ADMIN.token || !ADMIN.isFullAdmin) throw new Error('운영자 로그인이 필요합니다.');
     if(ADMIN.refreshToken && ADMIN.expires - Date.now() < ADMIN_REFRESH_MARGIN_MS){
       await refreshAdminSession();
-      if(!ADMIN.on || !ADMIN.token) throw new Error('운영자 로그인이 필요합니다.');
+      if(!ADMIN.on || !ADMIN.token || !ADMIN.isFullAdmin) throw new Error('운영자 로그인이 필요합니다.');
     }
     let rows = null;
     const r = await fetchAsAdmin(SUPABASE_URL + '/rest/v1/rpc/admin_list_anatomy_quiz_progress', {
@@ -1073,6 +1091,11 @@ function homeHtml(){
   }
 
   return '<div class="home">' +
+    '<nav class="wnav" aria-label="주차 선택">' +
+      '<a href="../">전체</a>' +
+      '<a href="../week1/">1주차 용어</a>' +
+      '<a href="../week2/" class="on" aria-current="page">2주차 뼈</a>' +
+    '</nav>' +
     '<header class="hero"><h1>2주차 뼈 챌린지</h1>' +
       '<p class="hero-sub">물구나무 실전 기초해부학 · 뼈와 관절 · 하루 10문제, 7일 · 70문제</p></header>' +
     (ADMIN.on ? adminBarHtml() : '') +
@@ -1510,7 +1533,10 @@ document.addEventListener('click', (ev) => {
   else if(act === 'editName'){ M.view = 'name'; M.nameEdit = true; M.error = ''; renderModal(); }
   else if(act === 'adminOpen'){ M.view = 'login'; M.error = ''; M.busy = false; M.loginEmail = getSavedAdminEmail(); M.saveEmail = true; renderModal(); }
   else if(act === 'adminLogout'){ clearAdminSession(); M.view = null; toast('운영자 로그아웃했습니다'); if(S.screen !== 'home'){ S.screen = 'home'; S.day = null; } render(); }
-  else if(act === 'adminStudents'){ M.view = 'students'; M.students = null; M.studentsErr = ''; renderModal(); loadStudents(); }
+  else if(act === 'adminStudents'){
+    if(!ADMIN.isFullAdmin){ toast('수강생 현황은 운영자만 볼 수 있습니다'); return; }
+    M.view = 'students'; M.students = null; M.studentsErr = ''; renderModal(); loadStudents();
+  }
   else if(act === 'studentsRefresh'){ loadStudents(); }
   else if(act === 'modalClose'){
     if(el.classList.contains('sheet-back') && ev.target !== el) return;  /* click inside the sheet, not the backdrop */
