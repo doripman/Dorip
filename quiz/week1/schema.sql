@@ -5,6 +5,8 @@
 -- -----------------------------------------------------------------------------
 -- · 수강생은 로그인하지 않습니다(익명). 쓰기는 SECURITY DEFINER RPC 하나로만 허용합니다.
 -- · SELECT 는 public.is_admin() (도립 웹앱과 같은 관리자 판별 함수)만 가능합니다.
+-- · 1주차는 1~4일차 10문항, 5~7일차 11문항(총 73문항)이라 점수 범위를 0~20으로 열어 둡니다.
+-- · 7일차 완주(done)는 수강생 화면이 계산해 p_done 으로 보냅니다(11문항 모두 맞혀야 완주).
 -- =============================================================================
 
 create table if not exists public.anatomy_quiz_progress (
@@ -12,8 +14,8 @@ create table if not exists public.anatomy_quiz_progress (
   student_name text        not null,
   quiz_key     text        not null default 'week1',
   day          int         not null check (day between 1 and 7),
-  score        int         not null check (score between 0 and 10),
-  best_score   int         not null check (best_score between 0 and 10),
+  score        int         not null check (score between 0 and 20),
+  best_score   int         not null check (best_score between 0 and 20),
   done         boolean     not null default true,
   updated_at   timestamptz not null default now(),
   primary key (quiz_key, student_id, day)
@@ -68,7 +70,7 @@ begin
   if p_day is null or p_day < 1 or p_day > 7 then
     raise exception 'invalid day';
   end if;
-  if p_score is null or p_score < 0 or p_score > 10 or v_best < 0 or v_best > 10 then
+  if p_score is null or p_score < 0 or p_score > 20 or v_best < 0 or v_best > 20 then
     raise exception 'invalid score';
   end if;
 
@@ -76,7 +78,7 @@ begin
     (quiz_key, student_id, student_name, day, score, best_score, done, updated_at)
   values
     (v_key, trim(p_student_id), v_name, p_day, p_score,
-     v_best, (v_done or (p_day = 7 and v_best = 10)), now())
+     v_best, v_done, now())
   on conflict (quiz_key, student_id, day) do update
     set student_name = excluded.student_name,
         score        = excluded.score,
