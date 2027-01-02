@@ -1114,9 +1114,11 @@ function homeHtml(){
 
   return '<div class="home">' +
     '<nav class="wnav" aria-label="주차 선택">' +
-      '<a href="../">전체</a>' +
-      '<a href="../week1/" class="on" aria-current="page">1주차 용어</a>' +
-      '<a href="../week2/">2주차 뼈</a>' +
+      '<a href="../" aria-label="전체 주차">전체</a>' +
+      '<a href="../week1/" class="on" aria-current="page" aria-label="1주차 용어">1주차</a>' +
+      '<a href="../week2/" aria-label="2주차 뼈">2주차</a>' +
+      '<a href="../week3/" aria-label="3주차 근육">3주차</a>' +
+      '<a href="../week4/" aria-label="4주차 근육">4주차</a>' +
     '</nav>' +
     '<header class="hero"><h1>1주차 용어 챌린지</h1>' +
       '<p class="hero-sub">물구나무 실전 기초해부학 · 7일 · ' + TOTAL_Q + '문제</p></header>' +
