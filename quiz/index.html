@@ -147,6 +147,8 @@ h1,h2,h3,p{margin:0}
 .hub-foot .foot-brand{font-weight:600}
 .linklike{background:none;border:none;padding:8px 4px;min-height:44px;font:inherit;font-weight:600;color:var(--terra-ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .hub-foot .linklike{color:var(--muted)}
+.hub-acc{display:flex;align-items:center;gap:0 10px;flex-wrap:wrap}
+.foot-stu b{color:var(--ink);font-weight:700}
 .adm-on{font-weight:700;color:var(--olive-ink)}
 
 /* ───── toast / sheet (운영자 로그인) ───── */
@@ -176,6 +178,12 @@ h1,h2,h3,p{margin:0}
 .btn.primary{background:var(--ink);color:var(--ink-btn)}
 .btn.secondary{background:var(--paper);border-color:var(--line-strong);color:var(--ink)}
 .btn-stack{display:flex;flex-direction:column;gap:10px}
+
+/* iOS 상단 상태바·다이내믹 아일랜드 아래로 콘텐츠를 확실히 내린다 (모바일) */
+@media (max-width:640px){
+  .app{padding-top:max(calc(env(safe-area-inset-top, 0px) + 48px), 56px)}
+  body.qa-bar-on .app{padding-top:12px}
+}
 
 @media (min-width:820px){
   .app{max-width:920px;padding-top:28px}
@@ -241,14 +249,17 @@ h1,h2,h3,p{margin:0}
 
     <footer class="hub-foot">
       <span class="foot-brand">도립 물구나무 훈련소 · 해부학 챌린지</span>
-      <span id="adminArea"><button class="linklike" type="button" data-act="login">운영자 로그인</button></span>
+      <span class="hub-acc">
+        <span id="studentArea"></span>
+        <span id="adminArea"><button class="linklike" type="button" data-act="login">운영자 로그인</button></span>
+      </span>
     </footer>
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="modal"></div>
 
-<script src="./auth.js"></script>
+<script src="./auth.js?v=2"></script>
 <script>
 const SUPABASE_URL = 'https://yarieqkukjtxmhxemkjx.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_HxIyc9fNO8Jrxvif3s7vJA_vpXoTF_S';
@@ -316,7 +327,19 @@ function renderBadges(){
     el.innerHTML = (n > 0 ? ICON.check : '') + '<span>' + n + ' / 7일 완료</span>';
   }
 }
+function renderStudentArea(){
+  const el = document.getElementById('studentArea');
+  if(!el) return;
+  const acc = (window.QuizAuth && QuizAuth.isLoggedIn() && QuizAuth.account()) ? QuizAuth.account() : null;
+  if(acc){
+    el.innerHTML = '<span class="foot-stu">수강생 <b>' + esc(acc.display_name) + '</b> · @' + esc(acc.login_id) + ' · <button class="linklike" type="button" data-qa-act="logout">로그아웃</button></span>';
+  }else{
+    el.innerHTML = '';
+  }
+}
 function renderAdmin(){
+  if(window.QuizAuth && QuizAuth.refreshBar) QuizAuth.refreshBar();
+  renderStudentArea();
   const el = document.getElementById('adminArea');
   if(!el) return;
   const s = readSession();
@@ -489,7 +512,7 @@ document.addEventListener('visibilitychange', () => {
   if(raw && !readSession()) clearSession();
   if(window.QuizAuth){
     QuizAuth.init({
-      onSync: function(){ renderBadges(); },
+      onSync: function(){ renderBadges(); renderStudentArea(); },
       onAccountChange: function(){ renderBadges(); renderAdmin(); }
     });
   }

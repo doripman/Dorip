@@ -85,6 +85,21 @@ function readAccount(){
     return { account_id: String(a.account_id), login_id: String(a.login_id), display_name: String(a.display_name || a.login_id) };
   }catch(e){ return null; }
 }
+/* 운영자·테스트 미리보기 로그인 여부 (aw1.admin_session — 1~4주차 공용) */
+function hasAdminSession(){
+  try{
+    var raw = localStorage.getItem(ADMIN_SESSION_KEY);
+    if(!raw){ try{ raw = sessionStorage.getItem(ADMIN_SESSION_KEY); }catch(e){} }
+    if(!raw) return false;
+    var s = JSON.parse(raw);
+    if(!s || !s.token || !s.user) return false;
+    var preview = !!(s.user.user_metadata && s.user.user_metadata.quiz_preview === true);
+    if(s.user.role !== 'admin' && !preview) return false;
+    if(!(Number(s.expires_at) > Date.now()) && !s.refresh_token) return false;
+    return true;
+  }catch(e){ return false; }
+}
+function isSignedIn(){ return !!state.token || hasAdminSession(); }
 
 /* ───────── 서버 RPC ───────── */
 function cleanRpcError(msg, status){
@@ -258,22 +273,9 @@ function ensureContainers(){
   }
 }
 function barHtml(){
-  var acc = state.account;
-  if(state.token && acc){
-    var initial = String(acc.display_name || acc.login_id || '?').trim().charAt(0) || '?';
-    return '<div class="qa-bar-wrap"><div class="qa-bar qa-in" role="status">' +
-      '<span class="qa-who"><span class="qa-avatar" aria-hidden="true">' + esc(initial) + '</span>' +
-      '<span class="qa-who-txt"><span><b class="qa-name">' + esc(acc.display_name) + '</b> <span class="qa-id">@' + esc(acc.login_id) + '</span></span>' +
-      '<span class="qa-sub">1~4주차 진도가 이 계정에 저장됩니다</span></span></span>' +
-      '<button class="qa-link" type="button" data-qa-act="logout">로그아웃</button>' +
-      '</div></div>';
-  }
-  if(state.token){
-    return '<div class="qa-bar-wrap"><div class="qa-bar qa-in" role="status">' +
-      '<span class="qa-bar-txt">로그인됨 · 진도를 불러오는 중…</span>' +
-      '<button class="qa-link" type="button" data-qa-act="logout">로그아웃</button>' +
-      '</div></div>';
-  }
+  /* 게스트에게만 보여 주는 상단 로그인 안내 바.
+     수강생 로그인(aw.session_token) 또는 운영자·미리보기 로그인(aw1.admin_session) 상태면
+     renderBar()가 이 바 자체를 숨긴다. */
   return '<div class="qa-bar-wrap"><div class="qa-bar qa-out" role="status">' +
     '<span class="qa-bar-txt"><b>로그인</b>하면 1~4주차 진도가 다른 기기에서도 이어져요</span>' +
     '<button class="qa-bar-btn" type="button" data-qa-act="open-login">로그인 · 회원가입</button>' +
@@ -281,7 +283,18 @@ function barHtml(){
 }
 function renderBar(){
   if(!barEl) return;
-  barEl.innerHTML = barHtml();
+  var show = !isSignedIn();
+  try{ document.body.classList.toggle('qa-bar-on', show); }catch(e){}
+  if(!show){
+    if(barEl.style.display !== 'none') barEl.style.display = 'none';
+    if(barEl.innerHTML !== '') barEl.innerHTML = '';
+    return;
+  }
+  barEl.style.display = '';
+  if(barEl.getAttribute('data-qabar') !== 'guest'){
+    barEl.setAttribute('data-qabar', 'guest');
+    barEl.innerHTML = barHtml();
+  }
 }
 
 /* ───────── 로그인 / 회원가입 모달 ───────── */
@@ -638,6 +651,8 @@ function renderModal(){
 var CSS = [
 '.qa-bar-wrap{max-width:560px;margin:0 auto;padding:10px 16px 0}',
 '@media (min-width:820px){.qa-bar-wrap{max-width:920px}}',
+/* 모바일: 아이폰 상태바·다이내믹 아일랜드 아래로 확실히 내린다 */
+'@media (max-width:640px){.qa-bar-wrap{padding-top:max(calc(env(safe-area-inset-top, 0px) + 48px), 56px)}}',
 '.qa-bar,.qa-bar *,.qa-sheet,.qa-sheet *{box-sizing:border-box}',
 '.qa-bar{display:flex;align-items:center;gap:8px;background:var(--paper,#fffaf1);border:1.5px solid var(--line,#dbcbb2);border-radius:16px;padding:7px 8px 7px 12px;box-shadow:0 1px 0 rgba(43,33,26,.05),0 6px 18px -12px rgba(43,33,26,.25);font-size:12.5px;line-height:1.4;color:var(--muted,#6b594a);font-family:\'Pretendard Variable\',\'Pretendard\',-apple-system,BlinkMacSystemFont,\'Apple SD Gothic Neo\',\'Malgun Gothic\',sans-serif}',
 '.qa-bar-txt{flex:1;min-width:0;word-break:keep-all}',
@@ -759,6 +774,15 @@ function bindEvents(){
     if(state.students && state.students.open){ closeStudents(); return; }
     if(state.modal && !state.modal.busy){ closeModal(); }
   });
+  /* 다른 탭·운영자 로그인 변화·화면 복귀 시 상단 바 표시를 다시 맞춘다 */
+  window.addEventListener('storage', function(ev){
+    if(ev && ev.key !== null && ev.key !== ADMIN_SESSION_KEY && ev.key !== LS_TOKEN && ev.key !== LS_ACCOUNT) return;
+    renderBar();
+  });
+  window.addEventListener('pageshow', renderBar);
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState === 'visible') renderBar();
+  });
 }
 
 /* ───────── 초기화 · 공개 API ───────── */
@@ -787,6 +811,7 @@ var api = {
   closeModal: closeModal,
   logout: doLogout,
   sync: syncMe,
+  refreshBar: renderBar,
   saveProgress: saveProgress,
   applyProgress: applyProgress,
   openStudents: openStudents,
