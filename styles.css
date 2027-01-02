@@ -1292,8 +1292,13 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 14px); }
   flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%;
   border: 1px solid var(--line); background: var(--surface);
   color: var(--muted); font-size: 13px; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 .sheet-close:hover { color: var(--text); }
+/* 시트를 열면 첫 포커스가 × 버튼에 가는데, 터치·마우스로 연 경우 iOS 기본 포커스 링이
+   굵게 남지 않게 합니다. 키보드로 이동한 경우(:focus-visible)에는 링을 그대로 보입니다. */
+.sheet-close:focus { outline: none; }
+.sheet-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sheet-body { display: grid; gap: 10px; }
 .sheet-note { font-size: 13px; color: var(--text-dim); line-height: 1.55; }
 .sheet-note-quiet { font-size: 12px; color: var(--muted); }
@@ -1701,8 +1706,7 @@ input, textarea, select {
 }
 
 /* ---------------------------------------------------------- 회원 상단 고정 배너 */
-#view-my.has-survey { padding-top: 0; }
-.survey-banner {
+#view-my.has-survey { padding-top: 0; }.survey-banner {
   position: sticky;
   top: var(--header-h);
   z-index: 55;
@@ -1748,6 +1752,7 @@ input, textarea, select {
   font-weight: 770;
   letter-spacing: -0.02em;
   line-height: 1.35;
+  white-space: nowrap;
 }
 .survey-banner-cta {
   flex: none;
@@ -1780,19 +1785,51 @@ input, textarea, select {
   border: 1px solid var(--sv-done-border);
   box-shadow: none;
 }
+@media (max-width: 420px) {
+  .survey-banner-inner { padding: 8px 14px; gap: 8px; }
+  .survey-banner-icon { width: 28px; height: 28px; border-radius: 8px; }
+  .survey-banner-text { letter-spacing: -0.025em; }
+}
 @media (max-width: 359px) {
   .survey-banner-text { font-size: 12.5px; }
   .survey-banner-cta { height: 30px; padding: 0 8px 0 11px; font-size: 12px; }
 }
 
 /* ---------------------------------------------------------- 회원 설문 시트 */
-.survey-sheet .sheet-inner { padding: 8px 18px calc(18px + env(safe-area-inset-bottom)); }
+.survey-sheet .sheet-inner { padding: 8px 18px calc(18px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
 .sv-grab {
   width: 42px;
   height: 5px;
   margin: 2px auto 10px;
   border-radius: 999px;
   background: var(--sv-grab);
+}
+/* 드래그-다운으로 닫기 — 그립 바·헤더는 터치 스크롤에 넘기지 않습니다 */
+.survey-sheet { will-change: transform; }
+.survey-sheet::backdrop {
+  opacity: calc(1 - var(--sv-dismiss, 0));
+  transition: opacity .24s ease;
+}
+.survey-sheet.is-dragging::backdrop { transition: none; }
+.survey-sheet.is-dragging { -webkit-user-select: none; user-select: none; }
+.survey-sheet.is-closing { pointer-events: none; }
+.survey-sheet .sv-grab,
+.survey-sheet .sv-sheet-head {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.survey-sheet .sv-grab { position: relative; cursor: grab; }
+.survey-sheet.is-dragging .sv-grab { cursor: grabbing; }
+/* 5px짜리 바는 잡기 좁으므로 보이지 않는 손가락 영역을 둘러 줍니다 */
+.survey-sheet .sv-grab::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -12px;
+  width: 140px;
+  height: 34px;
+  transform: translateX(-50%);
 }
 .sv-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .sv-sheet-titlewrap { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -1806,6 +1843,24 @@ input, textarea, select {
   border-radius: 999px;
   white-space: nowrap;
 }
+/* 응답 마감 안내 — 제목 바로 아래 한 줄 칩 */
+.sv-deadline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 9px 0 0;
+  padding: 5px 11px 5px 9px;
+  border-radius: 999px;
+  background: var(--sv-terra-soft);
+  color: var(--sv-terra-ink);
+  font-size: 12.5px;
+  font-weight: 720;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.sv-deadline svg { width: 13px; height: 13px; flex: none; }
+.sv-deadline b { font-weight: 850; }
 .sv-guide { margin: 8px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--text-dim); letter-spacing: -0.01em; }
 .sv-guide b { color: var(--sv-em); font-weight: 760; white-space: nowrap; }
 

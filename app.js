@@ -54,6 +54,9 @@
   const SURVEY_FREQ_LABEL = { '1': '주 1회', '2': '주 2회', flex: '유동적' };
   const SURVEY_FREQ_ORDER = ['2', '1', 'flex'];
   const SURVEY_CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="#FFF6E9" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.8 5 5L19.5 6.8"/></svg>';
+  /* 응답 마감 — 2027년 1월 11일(월). 기간이 지나면 자동으로 닫지는 않고 표기만 합니다. */
+  const SURVEY_DEADLINE_SHORT = '~1/11';
+  const SURVEY_DEADLINE_BADGE = '~1/11(월)';
 
   /* 훈련 기록 — 한 페이지에 5개씩, 기본은 접힌 채로 */
   const HISTORY_PAGE_SIZE = 5;
@@ -2104,7 +2107,7 @@
     const textEl = $('#surveyBannerText');
     const ctaEl = $('#surveyBannerCtaText');
     const btn = $('#surveyBannerBtn');
-    if (textEl) textEl.textContent = done ? '설문 응답 완료' : '희망 수업 요일·시간대 설문 (1분)';
+    if (textEl) textEl.textContent = done ? '설문 응답 완료' : '희망 수업 요일·시간대 설문 (' + SURVEY_DEADLINE_SHORT + ')';
     if (ctaEl) ctaEl.textContent = done ? '수정하기' : '참여하기';
     if (btn) btn.setAttribute('aria-label', done ? '희망 수업 시간 설문 응답 수정하기' : '희망 수업 시간 설문 참여하기');
   }
@@ -2197,6 +2200,212 @@
     };
     renderSurveySheet();
     openDialog(dlg);
+  }
+
+  /* ---- 회원: 설문 시트 드래그-다운으로 닫기 ----
+     상단 그립 바·헤더(닫기 버튼 제외)를 잡고 내리거나, 내부가 맨 위(scrollTop <= 0)일 때
+     내용을 아래로 당기면 시트가 손가락을 따라 내려옵니다.
+     90px 넘게 내리거나 빠르게 아래로 스와이프하면 닫히고, 짧으면 제자리로 돌아옵니다. */
+  let resetSurveySheetDrag = null;
+
+  function closeSurveySheet() {
+    const dlg = $('#surveySheet');
+    if (!dlg) return;
+    if (resetSurveySheetDrag) resetSurveySheetDrag();
+    if (dlg.open) dlg.close();
+  }
+
+  function initSurveySheetDrag() {
+    const dlg = $('#surveySheet');
+    if (!dlg) return;
+    const inner = dlg.querySelector('.sheet-inner');
+    if (!inner) return;
+
+    const CLOSE_DIST = 90;      /* 이만큼 내리면 닫힘 (px) */
+    const CLOSE_VEL = 0.5;      /* 이보다 빠른 아래 스와이프면 짧아도 닫힘 (px/ms) */
+    const CLOSE_VEL_MIN = 24;   /* 빠른 스와이프로 인정할 최소 이동 (px) */
+    const SLOP = 6;             /* 드래그로 인정하기 전 흔들림 (px) */
+    const CLOSE_MS = 240;
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let drag = null;      /* { type, id, x, y, dy, active, handle, samples } */
+    let settleTimer = 0;
+    let dragSeq = 0;
+    let closing = false;
+    let lastDragEnd = 0;
+
+    function inHandle(target) {
+      return !!(target && target.closest && target.closest('.sv-grab, .sv-sheet-head'));
+    }
+
+    function clearVisual() {
+      window.clearTimeout(settleTimer);
+      dlg.classList.remove('is-dragging');
+      dlg.style.transition = '';
+      dlg.style.transform = '';
+      dlg.style.removeProperty('--sv-dismiss');
+    }
+
+    if (resetSurveySheetDrag === null) {
+      resetSurveySheetDrag = () => {
+        drag = null;
+        closing = false;
+        dragSeq += 1;
+        clearVisual();
+      };
+    }
+
+    /* 짧은 드래그: 제자리로 부드럽게 복귀 */
+    function settleBack() {
+      dragSeq += 1;
+      const seq = dragSeq;
+      if (reducedMotion) { clearVisual(); return; }
+      dlg.style.transition = 'transform .3s cubic-bezier(.22, 1, .36, 1)';
+      dlg.style.transform = 'translate3d(0, 0, 0)';
+      dlg.style.setProperty('--sv-dismiss', '0');
+      settleTimer = window.setTimeout(() => {
+        if (seq !== dragSeq || closing) return;
+        clearVisual();
+      }, 330);
+    }
+
+    /* 충분히 내렸거나 빠르게 스와이프: 아래로 흘려보내고 닫음 */
+    function animateClose() {
+      if (closing) return;
+      closing = true;
+      dragSeq += 1;
+      const seq = dragSeq;
+      if (reducedMotion) { closeSurveySheet(); return; }
+      dlg.classList.remove('is-dragging');
+      dlg.classList.add('is-closing');
+      dlg.style.transition = 'transform ' + CLOSE_MS + 'ms cubic-bezier(.4, 0, .7, .2)';
+      dlg.style.transform = 'translate3d(0, 110%, 0)';
+      dlg.style.setProperty('--sv-dismiss', '1');
+      settleTimer = window.setTimeout(() => {
+        if (seq !== dragSeq) return;
+        closeSurveySheet();
+      }, CLOSE_MS);
+    }
+
+    function canStart(target) {
+      if (closing || !dlg.open) return false;
+      if (target && target.closest && target.closest('.sheet-close')) return false;
+      if (target && target.closest && target.closest('textarea, input, select')) return false;
+      return inHandle(target) || inner.scrollTop <= 0;
+    }
+
+    function begin(type, id, x, y, target) {
+      if (!canStart(target)) { drag = null; return; }
+      window.clearTimeout(settleTimer);
+      dragSeq += 1;
+      dlg.style.transition = 'none';
+      drag = {
+        type: type, id: id, x: x, y: y, dy: 0, active: false,
+        handle: inHandle(target),
+        startTop: inner.scrollTop,
+        samples: [{ y: y, t: performance.now() }]
+      };
+    }
+
+    function move(id, x, y, ev) {
+      if (!drag || drag.id !== id) return;
+      const dy = y - drag.y;
+      const dx = x - drag.x;
+      if (!drag.active) {
+        /* 가로로 더 움직였거나 위로 밀면 이번 제스처는 드래그가 아닙니다 */
+        if (Math.abs(dx) > SLOP && Math.abs(dx) > Math.abs(dy)) { drag = null; return; }
+        if (dy < -SLOP) { drag = null; return; }
+        if (dy <= SLOP) return;
+        /* 내부가 스크롤된 상태에서 내용을 잡았다면 평소 스크롤에 맡깁니다 */
+        if (!drag.handle && drag.startTop > 0) { drag = null; return; }
+        drag.active = true;
+        dlg.classList.add('is-dragging');
+        dlg.style.transition = 'none';
+      }
+      if (ev && ev.cancelable) ev.preventDefault();
+      const now = performance.now();
+      drag.dy = Math.max(0, dy);
+      drag.samples.push({ y: y, t: now });
+      while (drag.samples.length > 1 && now - drag.samples[0].t > 120) drag.samples.shift();
+      dlg.style.transform = 'translate3d(0, ' + drag.dy.toFixed(1) + 'px, 0)';
+      dlg.style.setProperty('--sv-dismiss', String(Math.min(1, drag.dy / 320).toFixed(3)));
+    }
+
+    function end(id) {
+      if (!drag || drag.id !== id) return;
+      const d = drag;
+      drag = null;
+      if (!d.active) { dlg.style.transition = ''; return; }
+      lastDragEnd = performance.now();
+      const s = d.samples;
+      let vel = 0;
+      if (s.length >= 2) {
+        const dt = s[s.length - 1].t - s[0].t;
+        if (dt > 0) vel = (s[s.length - 1].y - s[0].y) / dt;
+      }
+      const shouldClose = d.dy > CLOSE_DIST || (vel >= CLOSE_VEL && d.dy >= CLOSE_VEL_MIN);
+      if (shouldClose) animateClose();
+      else settleBack();
+    }
+
+    /* 터치 — 그립 바·헤더는 touch-action: none, 내용은 맨 위에서 아래로 당길 때만 가로챕니다 */
+    dlg.addEventListener('touchstart', (ev) => {
+      if (!ev.touches || ev.touches.length !== 1) {
+        if (drag && drag.active) { drag = null; settleBack(); } else { drag = null; }
+        return;
+      }
+      const t = ev.touches[0];
+      begin('touch', t.identifier, t.clientX, t.clientY, ev.target);
+    }, { passive: true });
+    dlg.addEventListener('touchmove', (ev) => {
+      if (!drag || drag.type !== 'touch' || !ev.touches) return;
+      let t = null;
+      for (let i = 0; i < ev.touches.length; i++) {
+        if (ev.touches[i].identifier === drag.id) { t = ev.touches[i]; break; }
+      }
+      if (!t) { drag = null; return; }
+      move(drag.id, t.clientX, t.clientY, ev);
+    }, { passive: false });
+    dlg.addEventListener('touchend', (ev) => {
+      if (!drag || drag.type !== 'touch' || !ev.changedTouches) return;
+      for (let i = 0; i < ev.changedTouches.length; i++) {
+        if (ev.changedTouches[i].identifier === drag.id) { end(drag.id); return; }
+      }
+    }, { passive: true });
+    dlg.addEventListener('touchcancel', () => { if (drag && drag.type === 'touch') end(drag.id); }, { passive: true });
+
+    /* 마우스 — 포인터로도 같은 드래그를 할 수 있습니다 */
+    dlg.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType !== 'mouse' || ev.button !== 0) return;
+      begin('mouse', ev.pointerId, ev.clientX, ev.clientY, ev.target);
+    });
+    window.addEventListener('pointermove', (ev) => {
+      if (!drag || drag.type !== 'mouse' || drag.id !== ev.pointerId) return;
+      move(drag.id, ev.clientX, ev.clientY, ev);
+    });
+    window.addEventListener('pointerup', (ev) => {
+      if (drag && drag.type === 'mouse' && drag.id === ev.pointerId) end(drag.id);
+    });
+    window.addEventListener('pointercancel', (ev) => {
+      if (drag && drag.type === 'mouse' && drag.id === ev.pointerId) end(drag.id);
+    });
+
+    /* 드래그 끝에 따라오는 클릭으로 칸이 선택되지 않게 막습니다 */
+    dlg.addEventListener('click', (ev) => {
+      if (performance.now() - lastDragEnd < 350) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    }, true);
+
+    /* 닫기 버튼·바깥 탭 등 다른 경로로 닫혀도 흔적을 남기지 않습니다 */
+    dlg.addEventListener('close', () => {
+      drag = null;
+      closing = false;
+      dlg.classList.remove('is-closing');
+      dragSeq += 1;
+      clearVisual();
+    });
   }
 
   async function submitSurvey() {
@@ -2297,7 +2506,7 @@
     const resultEl = $('#surveyResult');
     const csvBtn = $('#surveyCsvBtn');
     const period = $('#surveyPeriod');
-    if (period) period.textContent = surveyMonthText() + ' · 응답 받는 중';
+    if (period) period.textContent = surveyMonthText() + ' · ' + SURVEY_DEADLINE_BADGE + ' 응답 받는 중';
 
     const s = state.adminSurvey;
     const status = s ? s.status : 'loading';
@@ -5916,6 +6125,7 @@
     initPullToRefresh();
     initConfirm();
     initSheets();
+    initSurveySheetDrag();
     initAuthForms();
     initEvents();
     initPush();
