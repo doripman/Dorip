@@ -248,6 +248,7 @@ h1,h2,h3,p{margin:0}
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="modal"></div>
 
+<script src="./auth.js"></script>
 <script>
 const SUPABASE_URL = 'https://yarieqkukjtxmhxemkjx.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_HxIyc9fNO8Jrxvif3s7vJA_vpXoTF_S';
@@ -301,7 +302,7 @@ function doneCount(prefix){
       const raw = localStorage.getItem(prefix + '.day' + d);
       if(!raw) continue;
       const r = JSON.parse(raw);
-      if(r && Array.isArray(r.last) && r.last.length === 10 && r.done) n++;
+      if(r && r.done) n++;   /* 다른 기기에서 불러온 기록(last 없음)도 완료로 센다 */
     }catch(e){}
   }
   return n;
@@ -320,7 +321,7 @@ function renderAdmin(){
   if(!el) return;
   const s = readSession();
   if(s && s.user.role === 'admin'){
-    el.innerHTML = '<span class="adm-on">운영자 로그인됨 · <button class="linklike" type="button" data-act="logout">로그아웃</button></span>';
+    el.innerHTML = '<span class="adm-on">운영자 로그인됨 · <button class="linklike" type="button" data-act="students">수강생 현황</button> · <button class="linklike" type="button" data-act="logout">로그아웃</button></span>';
   }else if(s){
     el.innerHTML = '<span class="adm-on">테스트 미리보기 로그인됨 · <button class="linklike" type="button" data-act="logout">로그아웃</button></span>';
   }else{
@@ -336,7 +337,7 @@ function renderModal(){
       '<section class="sheet" role="dialog" aria-modal="true" aria-label="운영자 로그인">' +
         '<div class="sheet-head"><h2>운영자 로그인</h2>' +
           '<button class="sheet-x" type="button" data-act="close" aria-label="닫기">×</button></div>' +
-        '<p class="sheet-desc">도립 웹앱 운영자 계정으로 로그인하면 1·2주차 미리 보기와 수강생 현황을 쓸 수 있습니다. 로그인은 1주차·2주차 화면에도 그대로 유지됩니다.</p>' +
+        '<p class="sheet-desc">도립 웹앱 운영자 계정으로 로그인하면 1~4주차 미리 보기와 수강생 현황을 볼 수 있습니다. 로그인은 1~4주차 화면에도 그대로 유지됩니다.</p>' +
         '<form id="loginForm" class="sheet-form" autocomplete="off" novalidate>' +
           '<label class="fld"><span>이메일</span><input id="loginEmail" name="email" type="text" inputmode="email" placeholder="이메일 또는 admin" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" value="' + esc(emailVal) + '"></label>' +
           '<label class="fld"><span>비밀번호</span><input id="loginPw" name="password" type="password" autocomplete="current-password"></label>' +
@@ -400,6 +401,30 @@ async function adminLogin(rawInput, password){
   }
 }
 
+/* 운영자 수강생 현황: 만료 임박한 액세스 토큰은 refresh_token 으로 조용히 갱신해 쓴다 */
+async function ensureAdminFetch(url, init){
+  const s = readSession();
+  if(!s || !s.user || s.user.role !== 'admin') throw Object.assign(new Error('ADMIN_ONLY'), { detail: '' });
+  if(Number(s.expires_at) <= Date.now() + 60000 && s.refresh_token){
+    try{
+      const r = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST', headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: s.refresh_token })
+      });
+      const d = await r.json().catch(() => null);
+      if(r.ok && d && d.access_token){
+        s.token = d.access_token;
+        s.refresh_token = d.refresh_token || s.refresh_token;
+        s.expires_at = Date.now() + (Number(d.expires_in) || 3600) * 1000;
+        try{ localStorage.setItem(SS_ADMIN, JSON.stringify(s)); }catch(e){}
+      }
+    }catch(e){}
+  }
+  return fetch(url, Object.assign({}, init, {
+    headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + s.token, 'Content-Type': 'application/json' }
+  }));
+}
+
 document.addEventListener('click', (ev) => {
   const el = ev.target.closest ? ev.target.closest('[data-act]') : null;
   if(!el) return;
@@ -413,6 +438,11 @@ document.addEventListener('click', (ev) => {
     clearSession();
     renderAdmin();
     toast('운영자 로그아웃했습니다');
+  }
+  else if(act === 'students'){
+    const s = readSession();
+    if(!s || !s.user || s.user.role !== 'admin'){ toast('수강생 현황은 운영자만 볼 수 있습니다'); return; }
+    if(window.QuizAuth) QuizAuth.openStudents(null, { adminFetch: ensureAdminFetch });
   }
   else if(act === 'close'){
     if(el.classList.contains('sheet-back') && ev.target !== el) return;
@@ -444,7 +474,7 @@ document.addEventListener('keydown', (ev) => {
 });
 
 window.addEventListener('storage', (e) => {
-  if(e && e.key !== null && e.key !== SS_ADMIN) return;
+  if(e && e.key !== null && e.key !== SS_ADMIN && e.key !== 'aw.session_token' && e.key !== 'aw.account' && !/^aw\d\.day\d$/.test(e.key)) return;
   renderAdmin(); renderBadges();
 });
 window.addEventListener('pageshow', () => { renderBadges(); renderAdmin(); });
@@ -457,6 +487,12 @@ document.addEventListener('visibilitychange', () => {
   let raw = null;
   try{ raw = localStorage.getItem(SS_ADMIN) || sessionStorage.getItem(SS_ADMIN); }catch(e){}
   if(raw && !readSession()) clearSession();
+  if(window.QuizAuth){
+    QuizAuth.init({
+      onSync: function(){ renderBadges(); },
+      onAccountChange: function(){ renderBadges(); renderAdmin(); }
+    });
+  }
   renderBadges();
   renderAdmin();
 })();
