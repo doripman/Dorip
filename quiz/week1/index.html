@@ -132,7 +132,6 @@ h1,h2,h3,p{margin:0}
 .wnav a.on{background:var(--ink);color:var(--ink-btn)}
 
 .banner{display:flex;align-items:center;gap:12px;border-radius:18px;padding:14px 16px;margin-bottom:14px;border:1.5px solid var(--line);background:var(--paper);box-shadow:var(--shadow)}
-.banner.pre{background:var(--mustard-pale);border-color:var(--mustard)}
 .banner.today{background:var(--terra-pale);border-color:var(--terra)}
 .banner.done{background:var(--olive-pale);border-color:var(--olive)}
 .banner .b-ico{flex:none;width:34px;height:34px;color:var(--mustard-ink)}
@@ -140,11 +139,9 @@ h1,h2,h3,p{margin:0}
 .banner.done .b-ico{color:var(--olive-ink)}
 .banner-text{flex:1;min-width:0}
 .b-main{font-family:'Hahmlet',serif;font-weight:700;font-size:17px;line-height:1.35;word-break:keep-all}
-.banner.pre .b-main{color:var(--mustard-ink)}
 .banner.today .b-main{color:var(--terra-ink)}
 .banner.done .b-main{color:var(--olive-ink)}
 .b-sub{margin-top:3px;font-size:13px;color:var(--muted)}
-.banner.pre .b-sub{color:var(--mustard-ink)}
 .banner.today .b-sub{color:var(--terra-ink)}
 .banner.done .b-sub{color:var(--olive-ink)}
 
@@ -525,9 +522,6 @@ const WD_KO = ['일', '월', '화', '수', '목', '금', '토'];
 function dateLabel(day){
   const kd = new Date(unlockTs(day) + KST_OFF);
   return (kd.getUTCMonth() + 1) + '월 ' + kd.getUTCDate() + '일(' + WD_KO[kd.getUTCDay()] + ')';
-}
-function daysLeft(ts){
-  return kstDayIdx(ts) - kstDayIdx(Date.now());
 }
 
 /* ───────── records (localStorage, one key per day) ───────── */
@@ -967,12 +961,7 @@ function openStudentsPanel(){
 function bannerHtml(){
   const now = Date.now();
   const td = todayDay();
-  if(now < START_KST){
-    const d = daysLeft(START_KST);
-    return '<section class="banner pre"><div class="b-ico">' + ICON.cal + '</div>' +
-      '<div class="banner-text"><div class="b-main">1/4(월) 1일차 오픈 예정</div>' +
-      '<div class="b-sub">7일 챌린지 · D-' + d + ' · 매일 0시(한국 시간)에 다음 날이 열려요</div></div></section>';
-  }
+  if(now < START_KST) return '';
   if(td){
     const rec = records[td];
     const done = td === 7 ? isDone(7) : isDone(td);
