@@ -33,7 +33,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/DAEAM_LEE_TAE_JOON.woff2" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="styles.css?v=61" />
+<link rel="stylesheet" href="styles.css?v=62" />
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -444,6 +444,19 @@
        내 예약 · 수강권
        ============================================================ -->
   <section class="view" id="view-my" hidden>
+    <!-- 희망 수업 요일·시간대 설문 배너 (로그인 회원 · 내 예약 화면 상단 고정) -->
+    <div class="survey-banner" id="surveyBanner" hidden>
+      <button class="survey-banner-inner" type="button" id="surveyBannerBtn" aria-haspopup="dialog" aria-controls="surveySheet">
+        <span class="survey-banner-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="5" width="17.2" height="15.6" rx="3"/><path d="M3.4 9.8h17.2M8 3.4v3.4M16 3.4v3.4"/><path d="m9 14.9 2 2 4-4.1"/></svg>
+        </span>
+        <span class="survey-banner-text" id="surveyBannerText">희망 수업 요일·시간대 설문 (1분)</span>
+        <span class="survey-banner-cta"><span id="surveyBannerCtaText">참여하기</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5.5 6.5 6.5L9 18.5"/></svg>
+        </span>
+      </button>
+    </div>
+
     <div class="wrap">
       <div class="panel state-panel" id="myGate" hidden>
         <div class="state-icon" aria-hidden="true">🔑</div>
@@ -587,7 +600,7 @@
       <header class="view-head">
         <p class="eyebrow">Admin</p>
         <h2>관리자</h2>
-        <p class="lede">예약 현황·회원 수강권·가이드북 영상과 활동 알림을 관리합니다. 이 화면은 관리자 계정에만 보입니다.</p>
+        <p class="lede">예약 현황·회원 수강권·가이드북 영상·희망 수업 설문과 활동 알림을 관리합니다. 이 화면은 관리자 계정에만 보입니다.</p>
       </header>
 
       <div class="panel state-panel" id="adminGate" hidden>
@@ -618,10 +631,11 @@
           </div>
         </div>
 
-        <div class="segmented segmented-3" role="tablist" aria-label="관리 항목">
+        <div class="segmented segmented-4" role="tablist" aria-label="관리 항목">
           <button class="segment is-active" type="button" role="tab" aria-selected="true" data-admin-tab="schedule">예약 현황</button>
           <button class="segment" type="button" role="tab" aria-selected="false" data-admin-tab="members">회원·수강권</button>
           <button class="segment" type="button" role="tab" aria-selected="false" data-admin-tab="videos">영상</button>
+          <button class="segment" type="button" role="tab" aria-selected="false" data-admin-tab="survey">설문 결과</button>
         </div>
 
         <!-- 예약 현황 -->
@@ -754,6 +768,50 @@
           </form>
         </div>
 
+        <!-- 설문 결과 -->
+        <div id="adminSurvey" hidden>
+          <div class="sv-admin-head">
+            <div class="sv-admin-title">
+              <h3>희망 수업 시간 설문</h3>
+              <span class="sv-status"><i aria-hidden="true"></i><span id="surveyPeriod"></span></span>
+            </div>
+            <button class="btn btn-primary btn-sm" type="button" id="surveyCsvBtn" disabled>CSV 내보내기</button>
+          </div>
+
+          <p class="sv-loading" id="surveyLoading">불러오는 중입니다…</p>
+
+          <div class="sv-setup" id="surveySetup" hidden>
+            <h3 id="surveySetupTitle">설문 테이블이 아직 없습니다</h3>
+            <p id="surveySetupBody">Supabase SQL Editor에서 <code>survey_schema.sql</code>을 실행해 주세요.</p>
+            <p class="sv-setup-hint" id="surveySetupHint">실행한 뒤 <button class="sv-link-btn" type="button" id="surveyReloadBtn">새로고침</button>을 눌러 주세요.</p>
+          </div>
+
+          <div class="sv-result" id="surveyResult" hidden>
+            <div class="sv-cards" id="surveyCards"></div>
+            <section class="sv-panel sv-heat-panel">
+              <div class="sv-panel-head">
+                <div class="sv-panel-ttl">
+                  <h3>요일·시간대별 희망 인원</h3>
+                  <span class="sv-note" id="surveyHeatNote"></span>
+                </div>
+                <div class="sv-legend" id="surveyLegend"></div>
+              </div>
+              <div class="sv-hgrid" id="surveyHeatmap" role="table" aria-label="요일·시간대별 희망 인원"></div>
+            </section>
+            <section class="sv-panel sv-resp-panel">
+              <div class="sv-panel-head">
+                <div class="sv-panel-ttl">
+                  <h3>회원별 응답 내역</h3>
+                  <span class="sv-note">최근 응답순</span>
+                </div>
+                <span class="sv-note" id="surveyRespCount"></span>
+              </div>
+              <div class="sv-resp-rows" id="surveyRespList"></div>
+              <p class="empty" id="surveyRespEmpty" hidden>아직 응답이 없습니다.</p>
+            </section>
+          </div>
+        </div>
+
       </div>
     </div>
   </section>
@@ -876,6 +934,45 @@
   </div>
 </dialog>
 
+<dialog class="sheet survey-sheet" id="surveySheet">
+  <div class="sheet-inner">
+    <div class="sv-grab" aria-hidden="true"></div>
+    <header class="sv-sheet-head">
+      <div class="sv-sheet-titlewrap">
+        <h3>희망 수업 시간 설문</h3>
+        <span class="sv-min-chip">약 1분</span>
+      </div>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <p class="sv-guide">현재 시간표와 무관하게 원하시는 시간을 자유롭게 골라 주세요. <b>(복수 선택 가능)</b></p>
+
+    <div class="sv-sec">
+      <div class="sv-sec-label">
+        <h4>가능한 시간대</h4>
+        <span class="sv-sel-count" id="surveySelCount">0칸 선택됨</span>
+      </div>
+      <div class="sv-grid" id="surveyGrid" role="group" aria-label="가능한 시간대 — 월요일부터 일요일, 09시부터 22시"></div>
+    </div>
+
+    <div class="sv-sec">
+      <div class="sv-sec-label"><h4>희망 주 횟수</h4></div>
+      <div class="sv-freq" id="surveyFreq" role="radiogroup" aria-label="희망 주 횟수">
+        <button class="sv-fchip" type="button" role="radio" aria-checked="false" data-freq="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.8 5 5L19.5 6.8"/></svg><span>주 1회</span></button>
+        <button class="sv-fchip" type="button" role="radio" aria-checked="false" data-freq="2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.8 5 5L19.5 6.8"/></svg><span>주 2회</span></button>
+        <button class="sv-fchip" type="button" role="radio" aria-checked="false" data-freq="flex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.8 5 5L19.5 6.8"/></svg><span>유동적</span></button>
+      </div>
+    </div>
+
+    <div class="sv-sec">
+      <div class="sv-sec-label"><h4>기타 요청사항</h4></div>
+      <textarea class="sv-note-input" id="surveyNote" rows="2" maxlength="300" aria-label="기타 요청사항" placeholder="예) 늦은 평일 저녁도 열렸으면 좋겠어요"></textarea>
+    </div>
+
+    <p class="form-msg sv-msg" id="surveyMsg" role="alert"></p>
+    <button class="sv-submit" type="button" id="surveySubmitBtn">설문 제출하기</button>
+  </div>
+</dialog>
+
 <dialog class="sheet sheet-narrow" id="nameSheet">
   <div class="sheet-inner">
     <header class="sheet-head">
@@ -990,6 +1087,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5" crossorigin="anonymous"></script>
 <script src="config.js?v=22"></script>
-<script src="app.js?v=73"></script>
+<script src="app.js?v=74"></script>
 </body>
 </html>

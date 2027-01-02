@@ -44,6 +44,17 @@
   const MEMBER_STATUS_LABEL = { all: '전체', pending: '승인 대기', active: '활성', ended: '종료', none: '수강권 없음' };
   const MEMBER_PROGRAM_LABEL = { all: '전체', '60': '60분', '120': '120분', yoga: '요가', private: '1:1', free: '자율' };
 
+  /* 희망 수업 요일·시간대 설문 (2027-01) — 회원 선택 슬롯은 '요일-시각'(예: tue-19) 형식 */
+  const SURVEY_DAYS = [
+    { code: 'mon', label: '월' }, { code: 'tue', label: '화' }, { code: 'wed', label: '수' },
+    { code: 'thu', label: '목' }, { code: 'fri', label: '금' }, { code: 'sat', label: '토' },
+    { code: 'sun', label: '일' }
+  ];
+  const SURVEY_HOURS = ['09', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22'];
+  const SURVEY_FREQ_LABEL = { '1': '주 1회', '2': '주 2회', flex: '유동적' };
+  const SURVEY_FREQ_ORDER = ['2', '1', 'flex'];
+  const SURVEY_CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="#FFF6E9" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.8 5 5L19.5 6.8"/></svg>';
+
   /* 훈련 기록 — 한 페이지에 5개씩, 기본은 접힌 채로 */
   const HISTORY_PAGE_SIZE = 5;
 
@@ -168,7 +179,13 @@
     nameSaving: false,
     carCtx: null,
     carSaving: false,
-    manualCtx: null
+    manualCtx: null,
+
+    survey: { status: 'idle', row: null, userId: '', attemptAt: 0 },
+    surveyDraft: null,
+    surveySaving: false,
+    adminSurvey: null,
+    adminSurveyLoading: false
   };
 
   /* ---------------------------------------------------------------- 유틸 */
@@ -450,7 +467,7 @@
   function parseAdminDeepLink(hashValue) {
     const p = hashQueryParams(hashValue);
     const link = {
-      tab: ['schedule', 'members', 'videos'].indexOf(p.tab) !== -1 ? p.tab : '',
+      tab: ['schedule', 'members', 'videos', 'survey'].indexOf(p.tab) !== -1 ? p.tab : '',
       date: safeIsoDate(p.date),
       pending: p.filter === 'pending',
       allMembers: p.filter === 'all',
@@ -555,6 +572,7 @@
     }
     /* 화면을 옮길 때마다 종 배지도 최신으로 (관리자·회원 모두) */
     if (state.user && state.profile && canUse(state.profile)) refreshActivityBadge();
+    renderSurveyBanner();
   }
 
   function initRouter() {
@@ -893,6 +911,13 @@
     state.adminDay = null;
     state.myTried = false;
     state.myError = '';
+    state.survey = { status: 'idle', row: null, userId: '', attemptAt: 0 };
+    state.surveyDraft = null;
+    state.surveySaving = false;
+    state.adminSurvey = null;
+    state.adminSurveyLoading = false;
+    const surveyDlg = document.getElementById('surveySheet');
+    if (surveyDlg && surveyDlg.open) surveyDlg.close();
     /* 로그아웃 뒤에는 저장해 둔 이메일을 다시 채워 넣습니다. */
     savedEmailLoaded = false;
     renderAll();
@@ -934,6 +959,7 @@
       }
       if (isAdmin(state.profile) && state.route === 'admin') loadAdminDay();
       if (canUse(state.profile)) refreshActivityBadge();
+      if (canUse(state.profile)) maybeLoadSurvey();
       syncPushForDevice();
     }
   }
@@ -1087,6 +1113,8 @@
     $('#myGate').hidden = true;
     bodyEl.hidden = false;
 
+    maybeLoadSurvey();
+    renderSurveyBanner();
     renderCarBlock();
 
     $('#myHello').textContent = displayName() + '님';
@@ -1903,6 +1931,591 @@
     body.innerHTML = videoMarkup(info, video.title);
   }
 
+  /* ---------------------------------------------------------------- 희망 수업 시간 설문 */
+  /* 회원이 원하는 요일·시간대를 골라 제출하면 schedule_surveys 에 1인 1행으로 저장됩니다.
+     테이블이 아직 Supabase에 없어도(PGRST205 · 42P01 · 404) 일반 예약 화면과 관리자 화면은
+     그대로 동작하고, 설문 배너와 설문 결과 탭만 조용히 '준비 안 됨' 상태로 남습니다. */
+  const SV_ICON_USERS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.4" r="3.3"/><path d="M2.8 20c.5-3.6 3-5.6 6.2-5.6s5.7 2 6.2 5.6"/><circle cx="17.2" cy="9.4" r="2.5"/><path d="M16.4 14.7c2.4.3 4.2 1.9 4.8 4.7"/></svg>';
+  const SV_ICON_CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.2V12l3.2 2"/></svg>';
+  const SV_ICON_SWAP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h15l-3.4-3.4"/><path d="M20 14.5H5l3.4 3.4"/></svg>';
+
+  function isMissingTableError(err) {
+    if (!err) return false;
+    const code = String(err.code || '');
+    const msg = String(err.message || '');
+    const status = Number(err.status || err.statusCode || 0);
+    return code === 'PGRST205' || code === '42P01' || status === 404 ||
+      /could not find the table|relation .* does not exist|schema cache/i.test(msg);
+  }
+
+  function surveyDayLabel(code) {
+    const hit = SURVEY_DAYS.find((d) => d.code === code);
+    return hit ? hit.label : '';
+  }
+
+  /* 저장된 슬롯을 정리 — 아는 요일·시각만 남기고 요일(월→일)·시각 순으로 정렬하며 중복을 뺍니다. */
+  function normalizeSurveySlots(raw) {
+    let list = raw;
+    if (typeof list === 'string') {
+      try { list = JSON.parse(list); } catch (err) { list = []; }
+    }
+    if (!Array.isArray(list)) return [];
+    const seen = {};
+    list.forEach((item) => {
+      const m = String(item || '').trim().match(/^(mon|tue|wed|thu|fri|sat|sun)-(\d{2})$/);
+      if (!m || SURVEY_HOURS.indexOf(m[2]) === -1) return;
+      seen[m[1] + '-' + m[2]] = true;
+    });
+    const out = [];
+    SURVEY_DAYS.forEach((d) => {
+      SURVEY_HOURS.forEach((h) => {
+        if (seen[d.code + '-' + h]) out.push(d.code + '-' + h);
+      });
+    });
+    return out;
+  }
+
+  /* 선택한 시간대 요약 — 예) 화/목 19~21시 · 수 20시, 일 11시 (연속된 시각은 끝 다음 시로 표기) */
+  function surveySlotsSummary(raw) {
+    const slots = normalizeSurveySlots(raw);
+    if (!slots.length) return '선택 없음';
+    const byDay = {};
+    slots.forEach((s) => {
+      const parts = s.split('-');
+      (byDay[parts[0]] = byDay[parts[0]] || []).push(Number(parts[1]));
+    });
+    const runs = [];
+    const runMap = {};
+    SURVEY_DAYS.forEach((d, di) => {
+      const hours = byDay[d.code] || [];
+      if (!hours.length) return;
+      let i = 0;
+      while (i < hours.length) {
+        let j = i;
+        while (j + 1 < hours.length && hours[j + 1] === hours[j] + 1) j += 1;
+        const from = hours[i];
+        const to = hours[j];
+        const text = from === to ? from + '시' : from + '~' + (to + 1) + '시';
+        if (!runMap[text]) {
+          runMap[text] = { text: text, days: [], order: di * 1000 + from };
+          runs.push(runMap[text]);
+        }
+        if (runMap[text].days.indexOf(d.label) === -1) runMap[text].days.push(d.label);
+        i = j + 1;
+      }
+    });
+    runs.sort((a, b) => a.order - b.order);
+    return runs.map((r) => r.days.join('/') + ' ' + r.text).join(', ');
+  }
+
+  /* 가장 많이 선택된 시간대 문구 — 같은 시각이 여러 요일이면 "화·목 19시" */
+  function topSlotText(topSlots) {
+    const byHour = {};
+    topSlots.forEach((s) => {
+      const parts = s.split('-');
+      (byHour[parts[1]] = byHour[parts[1]] || []).push(parts[0]);
+    });
+    const hours = Object.keys(byHour).sort();
+    if (hours.length === 1) {
+      const h = hours[0];
+      const days = byHour[h].slice().sort((a, b) => {
+        const ia = SURVEY_DAYS.findIndex((d) => d.code === a);
+        const ib = SURVEY_DAYS.findIndex((d) => d.code === b);
+        return ia - ib;
+      }).map(surveyDayLabel);
+      return days.join('·') + ' ' + Number(h) + '시';
+    }
+    return topSlots.map((s) => {
+      const parts = s.split('-');
+      return surveyDayLabel(parts[0]) + ' ' + Number(parts[1]) + '시';
+    }).join(', ');
+  }
+
+  /* 한국 시간 기준 YYYY.MM.DD HH:mm */
+  function surveyStamp(iso) {
+    const d = new Date(iso);
+    if (!d || isNaN(d.getTime())) return '';
+    const k = new Date(d.getTime() + 9 * 3600 * 1000);
+    const p = (n) => String(n).padStart(2, '0');
+    return k.getUTCFullYear() + '.' + p(k.getUTCMonth() + 1) + '.' + p(k.getUTCDate()) +
+      ' ' + p(k.getUTCHours()) + ':' + p(k.getUTCMinutes());
+  }
+
+  function surveyMonthText() {
+    const k = new Date(Date.now() + 9 * 3600 * 1000);
+    return k.getUTCFullYear() + '년 ' + (k.getUTCMonth() + 1) + '월';
+  }
+
+  /* ---- 회원: 배너 · 내 응답 불러오기 ---- */
+  function ensureSurveyOwner() {
+    const uid = (state.user && state.user.id) || '';
+    if (state.survey.userId === uid) return;
+    state.survey = { status: 'idle', row: null, userId: uid, attemptAt: 0 };
+    state.surveyDraft = null;
+  }
+
+  function maybeLoadSurvey() {
+    if (!state.sb || !state.user || !canUse(state.profile)) return;
+    ensureSurveyOwner();
+    const st = state.survey.status;
+    if (st === 'loading' || st === 'missing') return;
+    if ((st === 'ready' || st === 'error') && Date.now() - state.survey.attemptAt < 60000) return;
+    loadSurvey();
+  }
+
+  async function loadSurvey() {
+    if (!state.sb || !state.user) return;
+    ensureSurveyOwner();
+    const uid = state.user.id;
+    state.survey.status = 'loading';
+    state.survey.attemptAt = Date.now();
+    let res;
+    try {
+      res = await state.sb.from('schedule_surveys')
+        .select('user_id,member_name,slots,weekly_freq,note,updated_at')
+        .eq('user_id', uid)
+        .maybeSingle();
+    } catch (err) {
+      res = { error: err };
+    }
+    if (!state.user || state.user.id !== uid) return;
+    const err = res && res.error;
+    if (err) {
+      state.survey.status = isMissingTableError(err) ? 'missing' : 'error';
+      state.survey.row = null;
+    } else {
+      state.survey.status = 'ready';
+      state.survey.row = (res && res.data) || null;
+    }
+    renderSurveyBanner();
+  }
+
+  function renderSurveyBanner() {
+    const bar = $('#surveyBanner');
+    if (!bar) return;
+    const show = state.route === 'my' && !!state.user && state.profileState === 'ready' &&
+      canUse(state.profile) && state.survey.status === 'ready';
+    bar.hidden = !show;
+    const view = $('#view-my');
+    if (view) view.classList.toggle('has-survey', show);
+    if (!show) return;
+    const done = !!state.survey.row;
+    bar.classList.toggle('is-done', done);
+    const textEl = $('#surveyBannerText');
+    const ctaEl = $('#surveyBannerCtaText');
+    const btn = $('#surveyBannerBtn');
+    if (textEl) textEl.textContent = done ? '설문 응답 완료' : '희망 수업 요일·시간대 설문 (1분)';
+    if (ctaEl) ctaEl.textContent = done ? '수정하기' : '참여하기';
+    if (btn) btn.setAttribute('aria-label', done ? '희망 수업 시간 설문 응답 수정하기' : '희망 수업 시간 설문 참여하기');
+  }
+
+  /* ---- 회원: 설문 시트 ---- */
+  function surveyGridHtml(selected) {
+    const set = {};
+    (selected || []).forEach((s) => { set[s] = true; });
+    let html = '<span class="sv-grid-corner" aria-hidden="true"></span>';
+    SURVEY_DAYS.forEach((d) => {
+      const cls = 'sv-grid-day' + (d.code === 'sat' ? ' is-sat' : '') + (d.code === 'sun' ? ' is-sun' : '');
+      html += '<span class="' + cls + '" data-day-head="' + d.code + '">' + d.label + '</span>';
+    });
+    SURVEY_HOURS.forEach((h) => {
+      html += '<span class="sv-grid-time" aria-hidden="true">' + h + ':00</span>';
+      SURVEY_DAYS.forEach((d) => {
+        const key = d.code + '-' + h;
+        const on = !!set[key];
+        html += '<button class="sv-cell' + (on ? ' is-on' : '') + '" type="button" data-slot="' + key +
+          '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + d.label + '요일 ' + h + '시">' +
+          SURVEY_CHECK_SVG + '</button>';
+      });
+    });
+    return html;
+  }
+
+  function updateSurveySelectionUI() {
+    const draft = state.surveyDraft;
+    if (!draft) return;
+    const set = {};
+    draft.slots.forEach((s) => { set[s] = true; });
+    $$('#surveyGrid .sv-cell').forEach((cell) => {
+      const on = !!set[cell.getAttribute('data-slot')];
+      cell.classList.toggle('is-on', on);
+      cell.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const dayHas = {};
+    draft.slots.forEach((s) => { dayHas[s.split('-')[0]] = true; });
+    $$('#surveyGrid .sv-grid-day').forEach((el) => {
+      el.classList.toggle('has', !!dayHas[el.getAttribute('data-day-head')]);
+    });
+    const count = $('#surveySelCount');
+    if (count) count.textContent = draft.slots.length + '칸 선택됨';
+    $$('#surveyFreq .sv-fchip').forEach((chip) => {
+      const on = chip.getAttribute('data-freq') === draft.freq;
+      chip.classList.toggle('is-on', on);
+      chip.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+  }
+
+  function renderSurveySheet() {
+    const grid = $('#surveyGrid');
+    const draft = state.surveyDraft;
+    if (!grid || !draft) return;
+    grid.innerHTML = surveyGridHtml(draft.slots);
+    const note = $('#surveyNote');
+    if (note) note.value = draft.note || '';
+    const submit = $('#surveySubmitBtn');
+    if (submit) submit.textContent = state.survey.row ? '수정 저장하기' : '설문 제출하기';
+    setMsg($('#surveyMsg'), '');
+    updateSurveySelectionUI();
+  }
+
+  function toggleSurveySlot(slot) {
+    const draft = state.surveyDraft;
+    if (!draft) return;
+    const idx = draft.slots.indexOf(slot);
+    if (idx === -1) draft.slots.push(slot);
+    else draft.slots.splice(idx, 1);
+    setMsg($('#surveyMsg'), '');
+    updateSurveySelectionUI();
+  }
+
+  function setSurveyFreq(freq) {
+    const draft = state.surveyDraft;
+    if (!draft || !SURVEY_FREQ_LABEL[freq]) return;
+    draft.freq = freq;
+    setMsg($('#surveyMsg'), '');
+    updateSurveySelectionUI();
+  }
+
+  function openSurveySheet() {
+    const dlg = $('#surveySheet');
+    if (!dlg || !state.user) return;
+    const row = state.survey.row;
+    state.surveyDraft = {
+      slots: row ? normalizeSurveySlots(row.slots) : [],
+      freq: row && SURVEY_FREQ_LABEL[row.weekly_freq] ? row.weekly_freq : '',
+      note: row && row.note ? String(row.note) : ''
+    };
+    renderSurveySheet();
+    openDialog(dlg);
+  }
+
+  async function submitSurvey() {
+    if (state.surveySaving) return;
+    const draft = state.surveyDraft;
+    if (!draft || !state.sb || !state.user) return;
+    const msg = $('#surveyMsg');
+    if (!draft.slots.length) { setMsg(msg, '가능한 시간대를 한 칸 이상 선택해 주세요.'); return; }
+    if (!draft.freq) { setMsg(msg, '희망 주 횟수를 골라 주세요.'); return; }
+
+    const editing = !!state.survey.row;
+    const noteEl = $('#surveyNote');
+    const payload = {
+      user_id: state.user.id,
+      member_name: displayName(),
+      slots: normalizeSurveySlots(draft.slots),
+      weekly_freq: draft.freq,
+      note: noteEl ? String(noteEl.value || '').trim().slice(0, 300) : '',
+      updated_at: new Date().toISOString()
+    };
+    state.surveySaving = true;
+    const btn = $('#surveySubmitBtn');
+    if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+    setMsg(msg, '');
+    try {
+      const res = await state.sb.from('schedule_surveys')
+        .upsert(payload, { onConflict: 'user_id' })
+        .select('user_id,member_name,slots,weekly_freq,note,updated_at')
+        .maybeSingle();
+      if (res && res.error) throw res.error;
+      state.survey.status = 'ready';
+      state.survey.attemptAt = Date.now();
+      state.survey.row = (res && res.data) || payload;
+      renderSurveyBanner();
+      const dlg = $('#surveySheet');
+      if (dlg && dlg.open) dlg.close();
+      toast(editing ? '설문 응답을 수정했습니다.' : '설문 응답을 저장했습니다.');
+    } catch (err) {
+      if (isMissingTableError(err)) setMsg(msg, '설문 기능이 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요.');
+      else setMsg(msg, authErrorText(err));
+    } finally {
+      state.surveySaving = false;
+      if (btn) { btn.disabled = false; btn.textContent = state.survey.row ? '수정 저장하기' : '설문 제출하기'; }
+    }
+  }
+
+  /* ---- 관리자: 설문 결과 ---- */
+  function surveyMemberList() {
+    return (state.adminMembers || []).filter((m) => !isAdmin(m) && !isHiddenAccount(m));
+  }
+
+  function surveyRows() {
+    const hidden = state.hiddenAccountIds || [];
+    return ((state.adminSurvey && state.adminSurvey.rows) || []).filter((r) => {
+      if (!r) return false;
+      const id = String(r.user_id || '');
+      if (id && hidden.indexOf(id) !== -1) return false;
+      return true;
+    });
+  }
+
+  function surveyNameOf(row) {
+    const p = (state.adminMembers || []).find((m) => String(m.id) === String(row.user_id));
+    const name = String((p && p.name) || row.member_name || '').trim();
+    return name || '이름 없음';
+  }
+
+  async function loadAdminSurvey() {
+    if (!state.sb || !isAdmin(state.profile)) return;
+    if (state.adminSurveyLoading) return;
+    state.adminSurveyLoading = true;
+    if (!state.adminSurvey || state.adminSurvey.status !== 'ready') {
+      state.adminSurvey = { status: 'loading', rows: [] };
+    }
+    renderAdminSurvey();
+    try {
+      await ensureAdminMembers(false);
+      const res = await state.sb.from('schedule_surveys')
+        .select('user_id,member_name,slots,weekly_freq,note,updated_at')
+        .order('updated_at', { ascending: false });
+      if (res && res.error) throw res.error;
+      state.adminSurvey = { status: 'ready', rows: (res && res.data) || [] };
+    } catch (err) {
+      if (isMissingTableError(err)) state.adminSurvey = { status: 'missing', rows: [] };
+      else state.adminSurvey = { status: 'error', rows: [], error: authErrorText(err) };
+    } finally {
+      state.adminSurveyLoading = false;
+    }
+    renderAdminSurvey();
+  }
+
+  function renderAdminSurvey() {
+    if (state.route !== 'admin' || !isAdmin(state.profile)) return;
+    const wrap = $('#adminSurvey');
+    if (!wrap) return;
+    const loadingEl = $('#surveyLoading');
+    const setupEl = $('#surveySetup');
+    const resultEl = $('#surveyResult');
+    const csvBtn = $('#surveyCsvBtn');
+    const period = $('#surveyPeriod');
+    if (period) period.textContent = surveyMonthText() + ' · 응답 받는 중';
+
+    const s = state.adminSurvey;
+    const status = s ? s.status : 'loading';
+    const showSetup = status === 'missing' || status === 'error';
+    const showResult = status === 'ready';
+    if (loadingEl) loadingEl.hidden = status !== 'loading';
+    if (setupEl) setupEl.hidden = !showSetup;
+    if (resultEl) resultEl.hidden = !showResult;
+    if (csvBtn) csvBtn.disabled = !showResult || surveyRows().length === 0;
+
+    if (showSetup) {
+      const title = $('#surveySetupTitle');
+      const body = $('#surveySetupBody');
+      if (status === 'missing') {
+        if (title) title.textContent = '설문 테이블이 아직 없습니다';
+        if (body) body.innerHTML = 'Supabase SQL Editor에서 <code>survey_schema.sql</code>을 실행해 주세요.';
+      } else {
+        if (title) title.textContent = '설문 결과를 불러오지 못했습니다';
+        if (body) body.textContent = (s && s.error) || '잠시 후 다시 시도해 주세요.';
+      }
+      return;
+    }
+    if (!showResult) return;
+    renderAdminSurveyBody();
+  }
+
+  function renderAdminSurveyBody() {
+    const rows = surveyRows();
+    const total = rows.length;
+    const members = surveyMemberList();
+    const memberCount = state.adminMembers ? members.length : null;
+
+    /* 요일·시간대별 선택 인원 */
+    const counts = {};
+    SURVEY_DAYS.forEach((d) => SURVEY_HOURS.forEach((h) => { counts[d.code + '-' + h] = 0; }));
+    rows.forEach((r) => {
+      normalizeSurveySlots(r.slots).forEach((s) => { if (counts[s] != null) counts[s] += 1; });
+    });
+    let maxCount = 0;
+    Object.keys(counts).forEach((k) => { if (counts[k] > maxCount) maxCount = counts[k]; });
+    const topSlots = [];
+    if (maxCount > 0) {
+      SURVEY_DAYS.forEach((d) => SURVEY_HOURS.forEach((h) => {
+        const k = d.code + '-' + h;
+        if (counts[k] === maxCount) topSlots.push(k);
+      }));
+    }
+
+    /* 희망 주 횟수 */
+    const freqCounts = { '1': 0, '2': 0, flex: 0 };
+    rows.forEach((r) => {
+      const f = String(r.weekly_freq || '');
+      if (freqCounts[f] != null) freqCounts[f] += 1;
+    });
+    let topFreq = '';
+    let topFreqCount = 0;
+    SURVEY_FREQ_ORDER.forEach((f) => {
+      if (freqCounts[f] > topFreqCount) { topFreq = f; topFreqCount = freqCounts[f]; }
+    });
+
+    /* 요약 카드 3개 */
+    const cardsEl = $('#surveyCards');
+    if (cardsEl) {
+      const pctOf = (n) => (total ? Math.round(n / total * 100) : 0);
+      const freqPct = total ? Math.round(topFreqCount / total * 100) : 0;
+      const stack = total ? (
+        '<div class="sv-stack" aria-hidden="true">' +
+          '<i class="s1" style="width:' + pctOf(freqCounts['1']) + '%"></i>' +
+          '<i class="s2" style="width:' + pctOf(freqCounts['2']) + '%"></i>' +
+          '<i class="s3" style="width:' + pctOf(freqCounts.flex) + '%"></i>' +
+        '</div>' +
+        '<div class="sv-legend-inline">' +
+          '<span><i style="background:var(--sv-mustard)"></i>주 1회 ' + freqCounts['1'] + '</span>' +
+          '<span><i style="background:var(--sv-terra)"></i>주 2회 ' + freqCounts['2'] + '</span>' +
+          '<span><i style="background:var(--sv-stack-3)"></i>유동적 ' + freqCounts.flex + '</span>' +
+        '</div>'
+      ) : '';
+
+      cardsEl.innerHTML =
+        '<div class="sv-stat">' +
+          '<span class="sv-ic is-must" aria-hidden="true">' + SV_ICON_USERS + '</span>' +
+          '<p class="sv-lbl">참여 응답</p>' +
+          '<p class="sv-val">응답 <span class="sv-em">' + total + '명</span></p>' +
+          '<p class="sv-sub">' + (memberCount == null ? '전체 회원 수를 불러오지 못했습니다' : '전체 회원 ' + memberCount + '명 중') + '</p>' +
+        '</div>' +
+        '<div class="sv-stat">' +
+          '<span class="sv-ic is-terr" aria-hidden="true">' + SV_ICON_CLOCK + '</span>' +
+          '<p class="sv-lbl">최다 희망 시간</p>' +
+          '<p class="sv-val">' + (topSlots.length
+            ? '<span class="sv-em">' + escapeHtml(topSlotText(topSlots)) + '</span> <small>(' + maxCount + '명)</small>'
+            : '—') + '</p>' +
+          '<p class="sv-sub">' + (topSlots.length
+            ? total + '명 중 ' + maxCount + '명이 선택'
+            : '아직 응답이 없습니다') + '</p>' +
+        '</div>' +
+        '<div class="sv-stat">' +
+          '<span class="sv-ic is-must" aria-hidden="true">' + SV_ICON_SWAP + '</span>' +
+          '<p class="sv-lbl">희망 주 횟수</p>' +
+          '<p class="sv-val">' + (topFreq
+            ? SURVEY_FREQ_LABEL[topFreq] + ' <span class="sv-em">' + freqPct + '%</span>'
+            : '—') + '</p>' +
+          stack +
+        '</div>';
+    }
+
+    /* 수요 히트맵 */
+    const heatNote = $('#surveyHeatNote');
+    if (heatNote) heatNote.textContent = total ? '응답 ' + total + '명 합계' : '응답 없음';
+    const legend = $('#surveyLegend');
+    if (legend) {
+      legend.innerHTML = '<span>0</span><i class="lg1"></i><i class="lg2"></i><i class="lg3"></i>' +
+        '<i class="lg4"></i><i class="lg5"></i><span>' + maxCount + '명</span>';
+    }
+    const heat = $('#surveyHeatmap');
+    if (heat) {
+      const rowMax = {};
+      topSlots.forEach((s) => { rowMax[s.split('-')[1]] = true; });
+      let html = '<span class="sv-hcorner" aria-hidden="true"></span>';
+      SURVEY_DAYS.forEach((d) => {
+        const cls = 'sv-hh' + (d.code === 'sat' ? ' is-sat' : '') + (d.code === 'sun' ? ' is-sun' : '');
+        html += '<span class="' + cls + '" role="columnheader">' + d.label + '</span>';
+      });
+      SURVEY_HOURS.forEach((h) => {
+        html += '<span class="sv-ht' + (rowMax[h] ? ' is-hot' : '') + '" role="rowheader">' + h + ':00</span>';
+        SURVEY_DAYS.forEach((d) => {
+          const n = counts[d.code + '-' + h] || 0;
+          const ratio = maxCount ? n / maxCount : 0;
+          const cls = ['sv-hc'];
+          if (!n) {
+            cls.push('is-zero');
+          } else {
+            cls.push('is-on');
+            if (ratio >= 0.7) cls.push('is-hot');
+            if (n === maxCount) cls.push('is-max');
+          }
+          const style = n ? ' style="--hm:' + Math.round(ratio * 100) + '%"' : '';
+          html += '<span class="' + cls.join(' ') + '"' + style + ' role="cell" aria-label="' +
+            d.label + '요일 ' + h + '시 ' + n + '명">' + n + '</span>';
+        });
+      });
+      heat.innerHTML = html;
+    }
+
+    /* 회원별 응답 내역 */
+    const listEl = $('#surveyRespList');
+    const emptyEl = $('#surveyRespEmpty');
+    const countEl = $('#surveyRespCount');
+    if (countEl) countEl.textContent = '총 ' + total + '명';
+    if (listEl) {
+      if (!rows.length) {
+        listEl.innerHTML = '';
+        if (emptyEl) emptyEl.hidden = false;
+      } else {
+        if (emptyEl) emptyEl.hidden = true;
+        listEl.innerHTML = rows.map((r) => {
+          const name = surveyNameOf(r);
+          const initial = String(name).trim().charAt(0) || '회';
+          const freq = String(r.weekly_freq || '');
+          const freqCls = freq === '1' ? 'p1' : (freq === '2' ? 'p2' : 'pf');
+          const slots = normalizeSurveySlots(r.slots);
+          const note = String(r.note || '').trim();
+          return '<div class="sv-rrow">' +
+            '<div class="sv-rmain">' +
+              '<span class="sv-rav" aria-hidden="true">' + escapeHtml(initial) + '</span>' +
+              '<span class="sv-rname">' + escapeHtml(name) + '</span>' +
+              '<span class="sv-rdot" aria-hidden="true">·</span>' +
+              '<span class="sv-rpill ' + freqCls + '">' + escapeHtml(SURVEY_FREQ_LABEL[freq] || '미선택') + '</span>' +
+              '<span class="sv-rdot" aria-hidden="true">·</span>' +
+              '<span class="sv-rtime">' + escapeHtml(surveySlotsSummary(slots)) + '</span>' +
+              '<span class="sv-rcount">' + slots.length + '칸 선택</span>' +
+            '</div>' +
+            (note ? '<p class="sv-rnote"><b>요청사항</b> ' + escapeHtml(note) + '</p>' : '') +
+            '<p class="sv-rdate">수정 ' + escapeHtml(surveyStamp(r.updated_at)) + '</p>' +
+          '</div>';
+        }).join('');
+      }
+    }
+  }
+
+  /* CSV 내보내기 — 엑셀에서 한글이 깨지지 않게 UTF-8 BOM 을 붙입니다. */
+  function surveyCsvCell(value) {
+    let s = String(value == null ? '' : value);
+    if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  function exportSurveyCsv() {
+    const rows = surveyRows();
+    if (!rows.length) { toast('내보낼 설문 응답이 없습니다.'); return; }
+    const header = ['이름', '희망 주 횟수', '선택 칸 수', '선택 시간대', '기타 요청사항', '수정일시'];
+    const lines = [header.map(surveyCsvCell).join(',')];
+    rows.forEach((r) => {
+      const slots = normalizeSurveySlots(r.slots);
+      lines.push([
+        surveyNameOf(r),
+        SURVEY_FREQ_LABEL[String(r.weekly_freq || '')] || '',
+        String(slots.length),
+        surveySlotsSummary(slots),
+        String(r.note || '').replace(/\r?\n/g, ' ').trim(),
+        surveyStamp(r.updated_at)
+      ].map(surveyCsvCell).join(','));
+    });
+    const csv = '\uFEFF' + lines.join('\r\n') + '\r\n';
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const k = new Date(Date.now() + 9 * 3600 * 1000);
+    const p = (n) => String(n).padStart(2, '0');
+    const stamp = k.getUTCFullYear() + '-' + p(k.getUTCMonth() + 1) + '-' + p(k.getUTCDate());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '도립_희망수업시간_설문_' + stamp + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (err) { /* 무시 */ } }, 1500);
+    toast('CSV 파일을 내려받았습니다.');
+  }
+
   /* ---------------------------------------------------------------- 관리자 */
   function renderAdmin() {
     if (state.route !== 'admin') return;
@@ -1932,13 +2545,13 @@
   }
 
   function switchAdminTab(tab) {
-    state.adminTab = ['schedule', 'members', 'videos'].indexOf(tab) === -1 ? 'schedule' : tab;
+    state.adminTab = ['schedule', 'members', 'videos', 'survey'].indexOf(tab) === -1 ? 'schedule' : tab;
     $$('[data-admin-tab]').forEach((el) => {
       const active = el.getAttribute('data-admin-tab') === state.adminTab;
       el.classList.toggle('is-active', active);
       el.setAttribute('aria-selected', active ? 'true' : 'false');
     });
-    const map = { schedule: '#adminSchedule', members: '#adminMembers', videos: '#adminVideos' };
+    const map = { schedule: '#adminSchedule', members: '#adminMembers', videos: '#adminVideos', survey: '#adminSurvey' };
     Object.keys(map).forEach((key) => {
       const el = $(map[key]);
       if (el) el.hidden = key !== state.adminTab;
@@ -1952,6 +2565,7 @@
     }
     if (state.adminTab === 'members') loadAdminMembers();
     if (state.adminTab === 'videos') { loadVideos(); renderAdminVideos(); }
+    if (state.adminTab === 'survey') loadAdminSurvey();
   }
 
   async function loadAdminDay() {
@@ -4099,7 +4713,7 @@
   }
 
   function initSheets() {
-    ['bookSheet', 'cancelSheet', 'manualSheet', 'privateSheet', 'passSheet', 'nameSheet', 'carSheet', 'activitySheet', 'memberMenuSheet'].forEach((id) => {
+    ['bookSheet', 'cancelSheet', 'manualSheet', 'privateSheet', 'passSheet', 'nameSheet', 'carSheet', 'activitySheet', 'memberMenuSheet', 'surveySheet'].forEach((id) => {
       const dlg = document.getElementById(id);
       if (!dlg) return;
       dlg.addEventListener('click', (ev) => {
@@ -4315,6 +4929,16 @@
         return;
       }
 
+      /* 희망 수업 시간 설문 — 배너 · 칸 선택 · 주 횟수 · 제출 · 관리자 CSV */
+      if (t.closest('#surveyBannerBtn')) { openSurveySheet(); return; }
+      const surveyCell = t.closest('#surveyGrid [data-slot]');
+      if (surveyCell) { toggleSurveySlot(surveyCell.getAttribute('data-slot')); return; }
+      const surveyFchip = t.closest('#surveyFreq [data-freq]');
+      if (surveyFchip) { setSurveyFreq(surveyFchip.getAttribute('data-freq')); return; }
+      if (t.closest('#surveySubmitBtn')) { submitSurvey(); return; }
+      if (t.closest('#surveyCsvBtn')) { exportSurveyCsv(); return; }
+      if (t.closest('#surveyReloadBtn')) { loadAdminSurvey(); return; }
+
       /* 로그인 전에 [수업 예약]을 누르면 중간 안내 없이 인증 화면으로 */
       const heroBook = t.closest('[data-hero-book]');
       if (heroBook && !state.user) {
@@ -4515,6 +5139,10 @@
         loadAdminDay();
         return;
       }
+    });
+
+    document.addEventListener('input', (ev) => {
+      if (ev.target && ev.target.id === 'surveyNote') setMsg($('#surveyMsg'), '');
     });
 
     document.addEventListener('change', (ev) => {
@@ -5271,6 +5899,7 @@
     if (state.route === 'my') renderMy();
     if (state.route === 'guide') renderGuide();
     if (state.route === 'admin') renderAdmin();
+    renderSurveyBanner();
   }
 
   function registerServiceWorker() {
